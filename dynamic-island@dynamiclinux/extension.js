@@ -9,6 +9,7 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {Island, State} from './lib/island.js';
+import {initIcons} from './lib/ui/icons.js';
 import {Emitter, Timers, disposeHttp, showInFolder, trackChrome} from './lib/utils.js';
 import {preview, plural, formatBytes} from './lib/pure/format.js';
 
@@ -36,7 +37,8 @@ const REBUILD_KEYS = [
     'expanded-width', 'expanded-height', 'top-margin', 'font-size', 'font-family',
     'shadow', 'blur', 'animation-style', 'animation-duration', 'content-fade',
     'tab-transition', 'enabled-tabs', 'reserve-space', 'hide-in-fullscreen',
-    'music-visualizer',
+    'music-visualizer', 'island-style', 'notch-radius', 'notch-shoulder', 'icon-pack',
+    'custom-widget-icon', 'scroll-action',
 ];
 
 export default class DynamicIslandExtension extends Extension {
@@ -185,6 +187,7 @@ export default class DynamicIslandExtension extends Extension {
     }
 
     _createIsland() {
+        initIcons(this.path, this._settings.get_string('icon-pack'));
         this._island = new Island(this._ctx);
     }
 
@@ -388,7 +391,7 @@ export default class DynamicIslandExtension extends Extension {
                     if (!c)
                         return;
                     s().clipboard.setText(c.hex);
-                    notify(`Цвет ${c.hex} скопирован`, {emoji: '🎨', subtitle: c.css, accent: c.hex, tab: 'tools'});
+                    notify(`Цвет ${c.hex} скопирован`, {icon: 'fa:palette', subtitle: c.css, accent: c.hex, tab: 'tools'});
                 } catch (e) {
                     fail(e);
                 }
@@ -472,7 +475,7 @@ export default class DynamicIslandExtension extends Extension {
             show({
                 source: 'clipboard',
                 key: 'shelf',
-                emoji: '🗂️',
+                icon: 'fa:box-archive',
                 title: auto ? `На полке: ${n} ${plural(n, ['файл', 'файла', 'файлов'])}` : 'Добавлено на полку',
                 subtitle: items.map(i => i.name).join(', '),
                 tab: 'shelf',
@@ -502,7 +505,7 @@ export default class DynamicIslandExtension extends Extension {
 
         // Таймер
         on(s.timer, 'finished', label => {
-            show({source: 'timer', emoji: '⏰', title: 'Время вышло!', subtitle: label, duration: 8000, tab: 'timer'});
+            show({source: 'timer', icon: 'alarm-symbolic', accent: '#ffd60a', title: 'Время вышло!', subtitle: label, duration: 8000, tab: 'timer'});
             try {
                 global.display.get_sound_player().play_from_theme('complete', 'Таймер', null);
             } catch {}
@@ -510,7 +513,7 @@ export default class DynamicIslandExtension extends Extension {
 
         // Питомец
         on(s.pet, 'needs', (text, emoji) => show({source: 'pet', emoji, title: text, tab: 'pet', duration: 5000}));
-        on(s.pet, 'level-up', lvl => show({source: 'pet', emoji: '⭐', title: `${s.pet.name}: уровень ${lvl}!`, tab: 'pet'}));
+        on(s.pet, 'level-up', lvl => show({source: 'pet', icon: 'starred-symbolic', accent: '#ffd60a', title: `${s.pet.name}: уровень ${lvl}!`, tab: 'pet'}));
 
         // Запись экрана
         on(s.recorder, 'started', () => show({
@@ -554,7 +557,7 @@ export default class DynamicIslandExtension extends Extension {
         // ИИ ответил, пока остров свёрнут
         on(s.ai, 'done', m => {
             if (this._island?.state !== State.EXPANDED) {
-                show({source: null, emoji: '✨', title: m.role === 'error' ? 'ИИ: ошибка' : 'ИИ ответил',
+                show({source: null, icon: 'fa:wand-magic-sparkles', title: m.role === 'error' ? 'ИИ: ошибка' : 'ИИ ответил',
                     subtitle: preview(m.content, 90), tab: 'ai', duration: 5000});
             }
         });

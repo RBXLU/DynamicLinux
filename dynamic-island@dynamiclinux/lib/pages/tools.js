@@ -19,7 +19,7 @@ export class ToolsPage extends BasePage {
         // ---------- Голос
         const voice = W.card(true, {cls: 'di-tool-card', expandY: true});
         const vHead = W.hbox({x_expand: true});
-        W.add(vHead, W.label('🎙  Голос в текст', {cls: 'di-heading', expand: true}));
+        W.add(vHead, W.iconHeading('audio-input-microphone-symbolic', 'Голос в текст', '#ff453a'));
         this._voiceBtn = W.button({icon: 'audio-input-microphone-symbolic', label: 'Говорить', cls: 'di-big-btn', onClick: () => ctx.actions.voice()});
         this._voiceState = W.label('', {cls: 'di-small', style: `color: ${t.dim};`});
         this._voiceText = W.label('', {wrap: true, cls: 'di-tool-result'});
@@ -38,7 +38,7 @@ export class ToolsPage extends BasePage {
 
         // ---------- Запись экрана
         const rec = W.card(true, {cls: 'di-tool-card', expandY: true});
-        W.add(rec, W.label('⏺  Запись экрана', {cls: 'di-heading'}));
+        W.add(rec, W.iconHeading('media-record-symbolic', 'Запись экрана', '#ff453a'));
         this._recBtn = W.button({icon: 'media-record-symbolic', label: 'Записать весь экран', cls: 'di-big-btn', onClick: () => this._toggleRecording()});
         const recArea = W.button({icon: 'zoom-fit-best-symbolic', label: 'Область или окно…', cls: 'di-chip-btn', onClick: () => this._run(async () => {
             ctx.island.collapse();
@@ -60,7 +60,7 @@ export class ToolsPage extends BasePage {
         // ---------- OCR
         const ocr = W.card(true, {cls: 'di-tool-card', expandY: true, expandX: true});
         const oHead = W.hbox({x_expand: true});
-        W.add(oHead, W.label('🔤  Текст с экрана', {cls: 'di-heading', expand: true}));
+        W.add(oHead, W.iconHeading('insert-text-symbolic', 'Текст с экрана', '#64d2ff'));
         const ocrBtns = W.hbox({style_class: 'di-chips'});
         W.add(ocrBtns,
             W.button({icon: 'zoom-fit-best-symbolic', label: 'Выделить область', cls: 'di-chip-btn', onClick: () => ctx.actions.ocr()}),
@@ -84,7 +84,7 @@ export class ToolsPage extends BasePage {
 
         // ---------- Пипетка
         const picker = W.card(true, {cls: 'di-tool-card', expandY: true});
-        W.add(picker, W.label('🎨  Пипетка', {cls: 'di-heading'}));
+        W.add(picker, W.iconHeading('color-select-symbolic', 'Пипетка', '#bf5af2'));
         W.add(picker, W.button({icon: 'color-select-symbolic', label: 'Взять цвет с экрана', cls: 'di-big-btn', onClick: () => ctx.actions.pickColor()}));
         this._colorList = W.vbox({style_class: 'di-color-list'});
         W.add(picker, W.scroll(this._colorList));
@@ -151,7 +151,7 @@ export class ToolsPage extends BasePage {
         const t = this.theme;
         this._recBtn._label.text = r.recording ? `Остановить · ${formatDuration(r.elapsed)}` : 'Записать весь экран';
         this._recBtn.style = r.recording ? `background-color: ${t.danger}; color: #fff;` : '';
-        this._recBtn._icon.icon_name = r.recording ? 'media-playback-stop-symbolic' : 'media-record-symbolic';
+        W.setIcon(this._recBtn._icon, r.recording ? 'media-playback-stop-symbolic' : 'media-record-symbolic');
         this._recInfo.text = r.recording
             ? 'Идёт запись. Остановить можно здесь или кликом по острову.'
             : 'Записи сохраняются в «Видео/Screencasts» (папку можно сменить в настройках).';

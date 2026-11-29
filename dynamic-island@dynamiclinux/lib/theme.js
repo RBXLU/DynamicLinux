@@ -3,6 +3,7 @@
 import Clutter from 'gi://Clutter';
 
 import {luminance, mix, withAlpha} from './pure/format.js';
+import {springParams} from './pure/spring.js';
 
 export {PRESETS} from './pure/presets.js';
 
@@ -45,6 +46,9 @@ export class Theme {
         this.animDuration = this.animStyle === 'none' ? 0 : s.get_int('animation-duration');
         this.contentFade = s.get_boolean('content-fade');
         this.tabTransition = s.get_string('tab-transition');
+        this.notch = s.get_string('island-style') === 'notch';
+        this.notchRadius = s.get_int('notch-radius');
+        this.notchShoulder = this.notch ? s.get_int('notch-shoulder') : 0;
 
         this.light = luminance(this.bg) > 0.5;
         // Производные цвета
@@ -71,6 +75,16 @@ export class Theme {
         return Clutter.AnimationMode.EASE_OUT_CUBIC;
     }
 
+    /** Параметры пружины для формы острова. */
+    get spring() {
+        return springParams(this.animStyle, this.animDuration * 1.25);
+    }
+
+    /** Отступ острова от верхнего края экрана. */
+    get top() {
+        return this.notch ? 0 : this.topMargin;
+    }
+
     /** Длительность с учётом коэффициента. */
     dur(k = 1) {
         return Math.round(this.animDuration * k);
@@ -80,14 +94,13 @@ export class Theme {
     bubbleStyle(radius) {
         const parts = [
             `background-color: ${this.bg}`,
-            `border-radius: ${radius}px`,
+            // «Чёлка» прилегает к краю экрана: верхние углы прямые
+            this.notch ? `border-radius: 0 0 ${radius}px ${radius}px` : `border-radius: ${radius}px`,
             `color: ${this.fg}`,
             `font-size: ${this.fontSize}px`,
         ];
-        if (this.borderWidth > 0)
+        if (this.borderWidth > 0 && !this.notch)
             parts.push(`border: ${this.borderWidth}px solid ${this.border}`);
-        if (this.shadow)
-            parts.push(`box-shadow: 0 8px 28px 0 rgba(0,0,0,${this.light ? 0.22 : 0.5})`);
         if (this.fontFamily)
             parts.push(`font-family: "${this.fontFamily}"`);
         return `${parts.join('; ')};`;

@@ -118,7 +118,7 @@ export class TimerPage extends BasePage {
         this._ring.value = active && tt.total ? remaining / tt.total : 0;
         this._tLabel.text = active ? (tt.label || '') : 'Выберите время';
         this._pause._label.text = tt.paused ? 'Продолжить' : 'Пауза';
-        this._pause._icon.icon_name = tt.paused ? 'media-playback-start-symbolic' : 'media-playback-pause-symbolic';
+        W.setIcon(this._pause._icon, tt.paused ? 'media-playback-start-symbolic' : 'media-playback-pause-symbolic');
         W.setAccent(this._pomo, t, tm.pomodoro.active);
 
         const sw = tm.stopwatch;

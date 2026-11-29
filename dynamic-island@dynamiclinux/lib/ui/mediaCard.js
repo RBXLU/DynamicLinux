@@ -1,7 +1,6 @@
 // Карточка «Сейчас играет» с обложкой, прогрессом и управлением.
 
 import Clutter from 'gi://Clutter';
-import Gio from 'gi://Gio';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
@@ -128,14 +127,14 @@ export class MediaCard {
         this._appName.text = p.identity;
         const app = p.desktopEntry ? Shell.AppSystem.get_default().lookup_app(`${p.desktopEntry}.desktop`) : null;
         if (app)
-            this._appIcon.gicon = app.get_icon();
+            W.setIcon(this._appIcon, app.get_icon());
         else
-            this._appIcon.gicon = Gio.ThemedIcon.new('audio-x-generic-symbolic');
-        this._play._icon.icon_name = p.playing ? 'media-playback-pause-symbolic' : 'media-playback-start-symbolic';
+            W.setIcon(this._appIcon, 'audio-x-generic-symbolic');
+        W.setIcon(this._play._icon, p.playing ? 'media-playback-pause-symbolic' : 'media-playback-start-symbolic');
         this._viz.playing = p.playing;
         W.setAccent(this._shuffle, t, p.shuffle);
         W.setAccent(this._loop, t, p.loop !== 'None');
-        this._loop._icon.icon_name = p.loop === 'Track' ? 'media-playlist-repeat-song-symbolic' : 'media-playlist-repeat-symbolic';
+        W.setIcon(this._loop._icon, p.loop === 'Track' ? 'media-playlist-repeat-song-symbolic' : 'media-playlist-repeat-symbolic');
         this._len.text = formatDuration(p.length);
         this._slider.reactive = p.canSeek && p.length > 0;
         const path = await p.artPath();

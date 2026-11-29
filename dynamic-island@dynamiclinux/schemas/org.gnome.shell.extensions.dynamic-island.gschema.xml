@@ -70,7 +70,7 @@
       <summary>Пресет темы</summary>
     </key>
     <key name="bg-color" type="s">
-      <default>'rgba(0,0,0,0.94)'</default>
+      <default>'#000000'</default>
       <summary>Цвет фона</summary>
     </key>
     <key name="fg-color" type="s">
@@ -112,12 +112,12 @@
     </key>
     <key name="expanded-width" type="i">
       <range min="560" max="1800"/>
-      <default>820</default>
+      <default>880</default>
       <summary>Ширина в раскрытом виде</summary>
     </key>
     <key name="expanded-height" type="i">
       <range min="360" max="1200"/>
-      <default>480</default>
+      <default>500</default>
       <summary>Высота в раскрытом виде</summary>
     </key>
     <key name="top-margin" type="i">
@@ -186,8 +186,8 @@
 
     <!-- ===================== Модули ===================== -->
     <key name="compact-layout" type="s">
-      <default>'{"media":"left","pet":"left","clock":"center","weather":"right","cpu":"right","fps":"hidden","ram":"hidden","temp":"hidden","net":"hidden","battery":"hidden","date":"hidden","keyboard":"hidden"}'</default>
-      <summary>Расположение виджетов в свёрнутом острове (JSON)</summary>
+      <default>'{"left":["media","pet"],"center":["clock"],"right":["weather","battery"]}'</default>
+      <summary>Расположение виджетов в свёрнутом острове (JSON: {"left": [...], "center": [...], "right": [...]})</summary>
     </key>
     <key name="enabled-tabs" type="as">
       <default>['home', 'launcher', 'clipboard', 'shelf', 'ai', 'tools', 'text', 'notes', 'calc', 'system', 'weather', 'timer', 'pet', 'settings']</default>
@@ -406,6 +406,60 @@
     <key name="weather-cache" type="s">
       <default>''</default>
       <summary>Кэш геолокации погоды (JSON, служебное)</summary>
+    </key>
+    <!-- ===================== Вид острова ===================== -->
+    <key name="island-style" type="s">
+      <choices>
+        <choice value="island"/>
+        <choice value="notch"/>
+      </choices>
+      <default>'island'</default>
+      <summary>Вид: «остров» (парит под краем экрана) или «чёлка» как у MacBook Air (касается верхнего края)</summary>
+    </key>
+    <key name="notch-radius" type="i">
+      <range min="0" max="40"/>
+      <default>12</default>
+      <summary>Скругление нижних углов «чёлки»</summary>
+    </key>
+    <key name="notch-shoulder" type="i">
+      <range min="0" max="24"/>
+      <default>8</default>
+      <summary>Размер вогнутых «плечиков» у верхних углов «чёлки» (0 — без них)</summary>
+    </key>
+    <key name="icon-pack" type="s">
+      <choices>
+        <choice value="fontawesome"/>
+        <choice value="system"/>
+      </choices>
+      <default>'fontawesome'</default>
+      <summary>Набор иконок: Font Awesome или системная тема значков</summary>
+    </key>
+    <key name="scroll-action" type="s">
+      <choices>
+        <choice value="volume"/>
+        <choice value="workspaces"/>
+        <choice value="brightness"/>
+        <choice value="none"/>
+      </choices>
+      <default>'volume'</default>
+      <summary>Что делает прокрутка колёсиком над свёрнутым островом</summary>
+    </key>
+    <key name="custom-widget-command" type="s">
+      <default>'uptime -p | sed "s/^up //"'</default>
+      <summary>Команда виджета «Свой скрипт» (выводится первая строка)</summary>
+    </key>
+    <key name="custom-widget-interval" type="i">
+      <range min="1" max="3600"/>
+      <default>10</default>
+      <summary>Как часто обновлять виджет «Свой скрипт» (секунды)</summary>
+    </key>
+    <key name="custom-widget-click" type="s">
+      <default>''</default>
+      <summary>Команда по клику на виджет «Свой скрипт» (пусто — раскрыть остров)</summary>
+    </key>
+    <key name="custom-widget-icon" type="s">
+      <default>'hourglass-half'</default>
+      <summary>Иконка Font Awesome для виджета «Свой скрипт»</summary>
     </key>
   </schema>
 </schemalist>

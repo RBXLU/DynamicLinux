@@ -20,9 +20,25 @@ export class ExpandedView extends Emitter {
 
         this.actor = W.vbox({style_class: 'di-expanded', reactive: true});
 
-        // ---------- шапка
+        // ---------- шапка: вкладки с «бегущей» подсветкой активной
         this._header = W.hbox({style_class: 'di-header', height: HEADER_HEIGHT});
+        this._tabsWrap = new St.Widget({
+            style_class: 'di-tabs-wrap',
+            layout_manager: new Clutter.BinLayout(),
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._indicator = new St.Widget({
+            style_class: 'di-tab-indicator',
+            style: `background-color: ${ctx.theme.accent};`,
+            // x/y_expand нужны, чтобы BinLayout учитывал выравнивание START
+            x_expand: true,
+            y_expand: true,
+            x_align: Clutter.ActorAlign.START,
+            y_align: Clutter.ActorAlign.START,
+            opacity: 0,
+        });
         this._tabs = W.hbox({style_class: 'di-tabs', y_align: Clutter.ActorAlign.CENTER});
+        W.add(this._tabsWrap, this._indicator, this._tabs);
         this._tabButtons = new Map();
         this._tabIds = ctx.settings.get_strv('enabled-tabs').filter(id => PAGES[id]);
         if (!this._tabIds.length)
@@ -31,7 +47,7 @@ export class ExpandedView extends Emitter {
             const info = PAGES[id];
             const b = W.button({
                 icon: info.icon,
-                iconSize: 16,
+                iconSize: 15,
                 cls: 'di-tab',
                 onClick: () => this.showTab(id),
             });
@@ -45,6 +61,11 @@ export class ExpandedView extends Emitter {
             this._tabButtons.set(id, b);
             this._tabs.add_child(b);
         }
+        // Пока подсветка не едет, держим её под активной кнопкой при любой перекладке
+        this._tabs.connect('notify::allocation', () => {
+            if (!this._indicatorMoving)
+                this._moveIndicator(false);
+        });
 
         this._title = W.label('', {cls: 'di-header-title', expand: true});
         this._toastBox = W.hbox({style_class: 'di-toast', y_align: Clutter.ActorAlign.CENTER});
@@ -54,9 +75,11 @@ export class ExpandedView extends Emitter {
                 this.emit('request-collapse');
             else
                 this.emit('request-pin');
-        }, {cls: 'di-header-btn'});
-        this._closeBtn = W.iconButton('window-close-symbolic', () => this.emit('request-collapse'), {cls: 'di-header-btn'});
-        W.add(this._header, this._tabs, this._title, this._toastBox, this._clock, this._pinBtn, this._closeBtn);
+        }, {cls: 'di-header-btn', size: 13});
+        this._pinBtn.accessible_name = 'Закрепить';
+        this._closeBtn = W.iconButton('window-close-symbolic', () => this.emit('request-collapse'), {cls: 'di-header-btn', size: 13});
+        this._closeBtn.accessible_name = 'Свернуть';
+        W.add(this._header, this._tabsWrap, this._title, this._toastBox, this._clock, this._pinBtn, this._closeBtn);
         this._toastBox.visible = false;
 
         // ---------- содержимое
@@ -138,8 +161,10 @@ export class ExpandedView extends Emitter {
                 b.add_style_pseudo_class('checked');
             else
                 b.remove_style_pseudo_class('checked');
-            W.setAccent(b, this.ctx.theme, tid === id);
+            if (b._icon)
+                b._icon.style = tid === id ? `color: ${this.ctx.theme.accentText};` : '';
         }
+        this._moveIndicator(animate && this.actor.visible && !!prevId);
         this._showHint(null);
 
         const t = this.ctx.theme;
@@ -196,6 +221,45 @@ export class ExpandedView extends Emitter {
         }
         if (this.actor.visible)
             page.onShow?.();
+    }
+
+    /** Подвести подсветку под кнопку активной вкладки. */
+    _moveIndicator(animate) {
+        const b = this._current ? this._tabButtons.get(this._current) : null;
+        if (!b || b.width <= 0)
+            return;
+        const ind = this._indicator;
+        const [x, w] = [Math.round(b.x), Math.round(b.width)];
+        if (ind.height !== b.height) {
+            ind.height = b.height;
+            ind.translation_y = Math.round(b.y);
+        }
+        if (ind.translation_x === x && ind.width === w && ind.opacity === 255)
+            return;
+        ind.remove_all_transitions();
+        const d = this.ctx.theme.dur(0.7);
+        if (!animate || d <= 0 || ind.opacity === 0) {
+            ind.translation_x = x;
+            ind.width = w;
+            ind.opacity = 255;
+            return;
+        }
+        this._indicatorMoving = true;
+        ind.ease({
+            translation_x: x,
+            width: w,
+            duration: d,
+            mode: Clutter.AnimationMode.EASE_OUT_QUINT,
+            onStopped: () => {
+                this._indicatorMoving = false;
+            },
+        });
+    }
+
+    /** Создать начальную страницу заранее (без показа). */
+    prepare() {
+        if (!this._current)
+            this.showTab(this._initialTab, false);
     }
 
     /** Страница по id (создаётся при необходимости), null — если вкладка выключена. */

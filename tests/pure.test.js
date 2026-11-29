@@ -3,13 +3,16 @@
 
 import {bases, evaluate, formatResult, looksLikeMath} from '../dynamic-island@dynamiclinux/lib/pure/calc.js';
 import {TRANSFORMS, applyTransform, fixLayout, markdownToPango, textStats} from '../dynamic-island@dynamiclinux/lib/pure/textTools.js';
-import {formatBytes, formatDuration, parseColor, plural, weatherInfo} from '../dynamic-island@dynamiclinux/lib/pure/format.js';
+import {formatBytes, formatDuration, parseColor, plural, weatherInfo, weatherMood} from '../dynamic-island@dynamiclinux/lib/pure/format.js';
+import {Spring, SpringGroup, springParams} from '../dynamic-island@dynamiclinux/lib/pure/spring.js';
+import {DEFAULT_LAYOUT, moveWidget, parseLayout, serializeLayout, shiftWidget} from '../dynamic-island@dynamiclinux/lib/pure/layout.js';
+import {ICON_MAP, allFaIcons, faFileName} from '../dynamic-island@dynamiclinux/lib/pure/iconMap.js';
 
 const out = typeof print === 'function' ? print : console.log;
 let failed = 0, passed = 0;
 
 function eq(actual, expected, what) {
-    if (actual === expected) {
+    if (actual === expected || (typeof actual === 'object' && JSON.stringify(actual) === JSON.stringify(expected))) {
         passed++;
     } else {
         failed++;
@@ -73,6 +76,58 @@ eq(plural(12, ['файл', 'файла', 'файлов']), 'файлов', 'plur
 eq(parseColor('#0a84ff').b, 255, 'parseColor hex');
 eq(parseColor('rgba(1,2,3,0.5)').a, 0.5, 'parseColor rgba');
 eq(weatherInfo(0, false).emoji, '🌙', 'weatherInfo ночь');
+
+eq(weatherMood(0, false), 'clear-night', 'weatherMood ночь');
+eq(weatherMood(95, true), 'storm', 'weatherMood гроза');
+eq(weatherMood(73, true), 'snow', 'weatherMood снег');
+
+// ---------------- пружины
+{
+    const sp = new Spring({value: 0, ...springParams('smooth', 400)});
+    sp.target = 100;
+    let t = 0, max = 0;
+    while (!sp.step(1 / 60) && t < 5) {
+        t += 1 / 60;
+        max = Math.max(max, sp.value);
+    }
+    eq(sp.value, 100, 'пружина приходит к цели');
+    eq(t < 0.8, true, 'плавная пружина успокаивается быстро');
+    eq(max <= 100.5, true, 'плавная пружина без перелёта');
+    const sp2 = new Spring({value: 0, ...springParams('spring', 400)});
+    sp2.target = 100;
+    let over = 0;
+    for (let i = 0; i < 120; i++) {
+        sp2.step(1 / 60);
+        over = Math.max(over, sp2.value);
+    }
+    eq(over > 100 && over < 112, true, 'пружина с лёгким перелётом');
+    // перенацеливание сохраняет скорость
+    const sp3 = new Spring({value: 0, ...springParams('spring', 400)});
+    sp3.target = 100;
+    for (let i = 0; i < 6; i++)
+        sp3.step(1 / 60);
+    const v = sp3.velocity;
+    sp3.target = 0;
+    eq(sp3.velocity, v, 'перенацеливание без рывка');
+    const g = new SpringGroup({a: 0, b: 10}, springParams('smooth', 200));
+    g.setTargets({a: 5, b: 5});
+    let n = 0;
+    while (!g.step(1 / 60) && n++ < 600);
+    eq(g.values.a === 5 && g.values.b === 5, true, 'группа пружин');
+}
+
+// ---------------- раскладка виджетов
+eq(parseLayout('{"media":"left","clock":"center","cpu":"right","ram":"hidden"}').right, ['cpu'], 'старый формат раскладки');
+eq(parseLayout('мусор').left, DEFAULT_LAYOUT.left, 'раскладка по умолчанию');
+eq(parseLayout('{"left":["pet","media","pet","nope"],"center":[],"right":[]}').left, ['pet', 'media'], 'порядок и дубли');
+const L = parseLayout('{"left":["a","media","pet"],"center":["clock"],"right":[]}');
+eq(moveWidget(L, 'pet', 'right').right, ['pet'], 'перенос виджета');
+eq(shiftWidget(L, 'pet', -1).left, ['pet', 'media'], 'сдвиг виджета');
+eq(JSON.parse(serializeLayout(L)).center, ['clock'], 'сериализация раскладки');
+
+// ---------------- иконки
+eq(faFileName('regular/star'), 'fa-star-regular-symbolic', 'имя файла иконки');
+eq(allFaIcons().includes(ICON_MAP['user-home-symbolic']), true, 'иконки собраны');
 
 out(`${failed ? '✗' : '✓'} пройдено: ${passed}, ошибок: ${failed}`);
 if (failed)

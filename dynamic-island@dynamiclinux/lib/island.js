@@ -1,6 +1,12 @@
 // Сам «остров»: форма, состояния (свёрнут / живая активность / раскрыт), анимации, наведение.
+//
+// Форма анимируется пружинами (lib/pure/spring.js): движение можно перенацелить
+// в любой момент без рывка — остров «перетекает» между состояниями, как в iPhone.
+// Два вида: «остров» (парит под краем экрана) и «чёлка» (касается верхнего края,
+// как вырез MacBook Air, с вогнутыми «плечиками» по бокам).
 
 import Clutter from 'gi://Clutter';
+import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
@@ -8,6 +14,8 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {Theme} from './theme.js';
 import {Emitter, Timers, addChrome, safe} from './utils.js';
+import {SpringGroup} from './pure/spring.js';
+import {parseColor} from './pure/format.js';
 import {CompactView} from './ui/compact.js';
 import {ExpandedView} from './ui/expanded.js';
 import {ActivityView} from './ui/activity.js';
@@ -19,6 +27,41 @@ export const State = {
 };
 
 const ACTIVITY_HEIGHT_EXTRA = 34;
+// Поля картинки тени (assets/shadow.png): тень — «девятисрезка», а не CSS box-shadow,
+// которую St пересчитывал (размывал на процессоре) на каждом кадре изменения размера
+const SHADOW_PAD = 40;
+const SHADOW_OFFSET_Y = 7;
+const EASE_CONTENT = Clutter.AnimationMode.EASE_OUT_QUINT;
+
+/**
+ * Вогнутое «плечико» у верхнего угла чёлки: плавный переход от края экрана к боку выреза.
+ */
+const Shoulder = class {
+    constructor(size, color, left) {
+        this.actor = new St.DrawingArea({width: size, height: size, reactive: false});
+        const c = parseColor(color) ?? {r: 0, g: 0, b: 0, a: 1};
+        this.actor.connect('repaint', area => {
+            const cr = area.get_context();
+            const [w, h] = area.get_surface_size();
+            cr.setSourceRGBA(c.r / 255, c.g / 255, c.b / 255, c.a ?? 1);
+            if (left) {
+                // Заливка между краем экрана и дугой с центром в левом нижнем углу
+                cr.moveTo(0, 0);
+                cr.lineTo(w, 0);
+                cr.lineTo(w, h);
+                cr.arcNegative(0, h, w, 0, -Math.PI / 2);
+            } else {
+                cr.moveTo(w, 0);
+                cr.lineTo(0, 0);
+                cr.lineTo(0, h);
+                cr.arc(w, h, w, Math.PI, Math.PI * 1.5);
+            }
+            cr.closePath();
+            cr.fill();
+            cr.$dispose();
+        });
+    }
+};
 
 export class Island extends Emitter {
     /**
@@ -37,25 +80,29 @@ export class Island extends Emitter {
         this._grab = null;
         this._activityQueue = [];
         this._currentActivity = null;
-        this._radius = this.theme.compactRadius;
+        this._radius = -1;
 
         try {
             this._build();
             this._connect();
             this._place(false);
+            this._syncShadow();
         } catch (e) {
             // Не оставляем на экране недостроенный остров
             this._abort();
             throw e;
         }
+        // Заранее «прогреваем» раскрытый вид, чтобы первое раскрытие было плавным
+        this._timers.timeout(1200, () => this._prewarm());
     }
 
     /** Убирает всё, что успело создаться, если сборка острова не удалась. */
     _abort() {
+        this._stopMotion();
         this._timers.destroy();
         Main.layoutManager.disconnectObject(this);
         Main.overview.disconnectObject(this);
-        for (const a of [this._strut, this.actor]) {
+        for (const a of [this._strut, this._hotzone, this._shadow, this.actor]) {
             if (!a)
                 continue;
             safe(() => Main.layoutManager.removeChrome(a), 'removeChrome');
@@ -71,7 +118,7 @@ export class Island extends Emitter {
         const t = this.theme;
         this.actor = new St.Widget({
             name: 'dynamicIsland',
-            style_class: `di-island ${t.light ? 'di-light' : 'di-dark'}`,
+            style_class: `di-island ${t.light ? 'di-light' : 'di-dark'} ${t.notch ? 'di-notch' : ''}`,
             reactive: true,
             track_hover: true,
             can_focus: true,
@@ -79,8 +126,7 @@ export class Island extends Emitter {
             width: t.compactWidth,
             height: t.compactHeight,
         });
-        this.actor.set_pivot_point(0.5, 0.5);
-        this.actor.style = t.bubbleStyle(this._radius);
+        this.actor.set_pivot_point(0.5, 0);
         this.actor._delegate = this;
 
         if (this.settings.get_boolean('blur'))
@@ -102,6 +148,16 @@ export class Island extends Emitter {
         this._clip.add_child(this.compact.actor);
         this._clip.add_child(this.activity.actor);
         this._clip.add_child(this.expanded.actor);
+
+        // «Плечики» чёлки — снаружи прямоугольника острова, не обрезаются
+        if (t.notchShoulder > 0) {
+            this._shoulderL = new Shoulder(t.notchShoulder, t.bg, true);
+            this._shoulderR = new Shoulder(t.notchShoulder, t.bg, false);
+            this.actor.add_child(this._shoulderL.actor);
+            this.actor.add_child(this._shoulderR.actor);
+            this._shoulderL.actor.set_position(-t.notchShoulder, 0);
+        }
+
         // Дочерние виды имеют фиксированный размер и всегда центрированы:
         // при анимации остров «раскрывает» их, а не сжимает.
         this.actor.connect('notify::width', () => this._centerChildren());
@@ -110,10 +166,31 @@ export class Island extends Emitter {
         this.expanded.actor.visible = false;
         this.expanded.actor.opacity = 0;
 
+        // Тень — отдельный актёр под островом
+        if (t.shadow) {
+            this._shadow = new St.Widget({style_class: 'di-shadow', reactive: false, name: 'dynamicIslandShadow'});
+            this._shadowOpacity = t.light ? 150 : 255;
+            addChrome(Main.layoutManager, this._shadow, {
+                affectsInputRegion: false,
+                trackFullscreen: this.settings.get_boolean('hide-in-fullscreen'),
+            });
+            this.actor.connect('notify::opacity', () => this._syncShadow());
+            this.actor.connect('notify::visible', () => this._syncShadow());
+        }
+
         addChrome(Main.layoutManager, this.actor, {
             affectsInputRegion: true,
             trackFullscreen: this.settings.get_boolean('hide-in-fullscreen'),
         });
+
+        // «Горячая зона» над парящим островом: можно просто «бросить» мышь к краю экрана
+        if (!t.notch && t.topMargin > 0) {
+            this._hotzone = new St.Widget({reactive: true, track_hover: true, name: 'dynamicIslandHotzone'});
+            addChrome(Main.layoutManager, this._hotzone, {
+                affectsInputRegion: true,
+                trackFullscreen: this.settings.get_boolean('hide-in-fullscreen'),
+            });
+        }
 
         // Резерв места сверху (струт), чтобы развёрнутые окна не заезжали под остров
         if (this.settings.get_boolean('reserve-space')) {
@@ -124,6 +201,8 @@ export class Island extends Emitter {
                 trackFullscreen: true,
             });
         }
+
+        this._motion = new SpringGroup({cx: 0, y: 0, w: t.compactWidth, h: t.compactHeight, r: this._baseRadius(State.COMPACT)}, t.spring);
     }
 
     _addBlur() {
@@ -147,6 +226,11 @@ export class Island extends Emitter {
         });
         this.actor.connect('captured-event', (a, e) => this._onCapturedEvent(e));
         this.actor.connect('scroll-event', (a, e) => this._onScroll(e));
+        if (this._hotzone) {
+            this._hotzone.connect('notify::hover', () => this._onHover());
+            this._hotzone.connect('button-press-event', (a, e) => this._onPress(e));
+            this._hotzone.connect('scroll-event', (a, e) => this._onScroll(e));
+        }
 
         Main.layoutManager.connectObject('monitors-changed', () => this._place(false), this);
         Main.overview.connectObject(
@@ -177,6 +261,10 @@ export class Island extends Emitter {
         return Main.layoutManager.primaryMonitor ?? {x: 0, y: 0, width: global.stage.width, height: global.stage.height};
     }
 
+    get hovered() {
+        return this.actor.hover || !!this._hotzone?.hover;
+    }
+
     _compactSize() {
         const t = this.theme;
         const natW = this.compact.measure();
@@ -195,6 +283,8 @@ export class Island extends Emitter {
         const w = this.actor.width;
         for (const v of [this.compact.actor, this.activity.actor, this.expanded.actor])
             v.x = Math.round((w - v.width) / 2);
+        if (this._shoulderR)
+            this._shoulderR.actor.x = w;
     }
 
     _sizeChildren() {
@@ -222,11 +312,13 @@ export class Island extends Emitter {
         return this._compactSize();
     }
 
-    _targetRadius() {
+    _baseRadius(state) {
         const t = this.theme;
-        if (this.state === State.EXPANDED)
+        if (state === State.EXPANDED)
             return t.expandedRadius;
-        if (this.state === State.ACTIVITY)
+        if (t.notch)
+            return state === State.ACTIVITY ? Math.max(t.notchRadius, 18) : t.notchRadius;
+        if (state === State.ACTIVITY)
             return Math.min(t.expandedRadius, Math.round((t.compactHeight + ACTIVITY_HEIGHT_EXTRA) / 2));
         return t.compactRadius;
     }
@@ -241,58 +333,84 @@ export class Island extends Emitter {
         const t = this.theme;
         this._sizeChildren();
         const [w, h] = this._targetSize();
-        const x = Math.round(mon.x + (mon.width - w) / 2);
-        const y = mon.y + t.topMargin;
+        const target = {
+            cx: mon.x + mon.width / 2,
+            y: mon.y + t.top,
+            w,
+            h,
+            r: this._baseRadius(this.state),
+        };
 
         if (this._strut) {
             this._strut.set_position(mon.x, mon.y);
-            this._strut.set_size(mon.width, t.compactHeight + t.topMargin * 2);
+            this._strut.set_size(mon.width, t.compactHeight + (t.notch ? 0 : t.topMargin * 2));
         }
 
-        const duration = animate ? t.dur(this.state === State.COMPACT ? 0.85 : 1) : 0;
-        this.actor.remove_transition('x');
-        this.actor.remove_transition('width');
-        this.actor.remove_transition('height');
-        if (duration > 0) {
-            this.actor.ease({
-                x, y, width: w, height: h,
-                duration,
-                mode: t.mode,
-            });
-        } else {
-            this.actor.set_position(x, y);
-            this.actor.set_size(w, h);
-        }
-        this._animateRadius(this._targetRadius(), duration);
-    }
-
-    /** Плавное изменение скругления (CSS-свойства нельзя анимировать через ease). */
-    _animateRadius(target, duration) {
-        if (this._radiusTimeline) {
-            this._radiusTimeline.stop();
-            this._radiusTimeline = null;
-        }
-        const from = this._radius;
-        if (duration <= 0 || from === target) {
-            this._radius = target;
-            this.actor.style = this.theme.bubbleStyle(target);
+        if (!animate || t.animDuration <= 0 || !this.actor.mapped) {
+            this._stopMotion();
+            this._motion.jump(target);
+            this._applyMotion();
             return;
         }
-        const tl = new Clutter.Timeline({actor: this.actor, duration: Math.round(duration * 0.8)});
-        tl.set_progress_mode(Clutter.AnimationMode.EASE_OUT_CUBIC);
+        this._motion.setTargets(target);
+        this._startMotion();
+    }
+
+    _startMotion() {
+        if (this._timeline)
+            return;
+        const tl = new Clutter.Timeline({actor: this.actor, duration: 1000, repeat_count: -1});
         tl.connect('new-frame', () => {
-            const p = tl.get_progress();
-            this._radius = Math.round(from + (target - from) * p);
-            this.actor.style = this.theme.bubbleStyle(this._radius);
+            // Шаг по реальному времени кадра: на 60/120/144 Гц движение одинаковое
+            const dt = Math.min(tl.get_delta() / 1000, 1 / 20);
+            const done = this._motion.step(dt > 0 ? dt : 1 / 60);
+            this._applyMotion();
+            if (done)
+                this._stopMotion();
         });
-        tl.connect('completed', () => {
-            this._radius = target;
-            this.actor.style = this.theme.bubbleStyle(target);
-            if (this._radiusTimeline === tl)
-                this._radiusTimeline = null;
-        });
-        this._radiusTimeline = tl;
+        this._timeline = tl;
         tl.start();
+    }
+
+    _stopMotion() {
+        if (!this._timeline)
+            return;
+        const tl = this._timeline;
+        this._timeline = null;
+        tl.stop();
+    }
+
+    _applyMotion() {
+        const v = this._motion.values;
+        const w = Math.max(8, Math.round(v.w));
+        const h = Math.max(8, Math.round(v.h));
+        const x = Math.round(v.cx - w / 2);
+        const y = Math.round(v.y);
+        this.actor.set_position(x, y);
+        this.actor.set_size(w, h);
+        // Скругление не больше половины высоты (у чёлки скруглены только нижние углы)
+        const maxR = this.theme.notch ? Math.min(h, w / 2) : Math.min(h, w) / 2;
+        const r = Math.max(0, Math.round(Math.min(v.r, maxR)));
+        if (r !== this._radius) {
+            this._radius = r;
+            this.actor.style = this.theme.bubbleStyle(r);
+        }
+        if (this._hotzone) {
+            const mon = this.monitor;
+            this._hotzone.set_position(x, mon.y);
+            this._hotzone.set_size(w, Math.max(1, y - mon.y));
+        }
+        if (this._shadow) {
+            this._shadow.set_position(x - SHADOW_PAD, y - SHADOW_PAD + SHADOW_OFFSET_Y);
+            this._shadow.set_size(w + SHADOW_PAD * 2, h + SHADOW_PAD * 2);
+        }
+    }
+
+    _syncShadow() {
+        if (!this._shadow)
+            return;
+        this._shadow.visible = this.actor.visible;
+        this._shadow.opacity = Math.round(this.actor.opacity * this._shadowOpacity / 255);
     }
 
     _queueResize() {
@@ -302,6 +420,22 @@ export class Island extends Emitter {
             this._resizeId = 0;
             this._place(true);
         });
+    }
+
+    /** Один раз строит и раскладывает раскрытый вид, пока его не видно. */
+    _prewarm() {
+        if (this.state !== State.COMPACT || this.expanded.actor.visible)
+            return;
+        safe(() => {
+            this.expanded.prepare();
+            const a = this.expanded.actor;
+            a.opacity = 0;
+            a.visible = true;
+            this._timers.timeout(300, () => {
+                if (this.state !== State.EXPANDED && a.opacity === 0)
+                    a.visible = false;
+            });
+        }, 'prewarm');
     }
 
     // ================================================================ состояния
@@ -318,9 +452,11 @@ export class Island extends Emitter {
         if (this.state !== State.EXPANDED) {
             const prev = this.state;
             this.state = State.EXPANDED;
+            const from = prev === State.ACTIVITY ? this.activity.actor : this.compact.actor;
             if (prev === State.ACTIVITY)
-                this._hideActivityView();
-            this._crossfade(this.compact.actor, this.expanded.actor, true);
+                this.activity.stop();
+            this._currentActivity = null;
+            this._transition(from, this.expanded.actor, true);
             this._place(true);
             this.expanded.onShow();
             this.emit('state-changed', this.state);
@@ -341,10 +477,11 @@ export class Island extends Emitter {
         this.state = State.COMPACT;
         if (wasExpanded) {
             this.expanded.onHide();
-            this._crossfade(this.expanded.actor, this.compact.actor, false);
+            this._transition(this.expanded.actor, this.compact.actor, false);
         } else {
-            this._hideActivityView();
-            this._showView(this.compact.actor, this.theme.dur(0.4));
+            this.activity.stop();
+            this._currentActivity = null;
+            this._transition(this.activity.actor, this.compact.actor, false);
         }
         this._place(true);
         this.emit('state-changed', this.state);
@@ -359,11 +496,20 @@ export class Island extends Emitter {
             this.expand({pin: true});
     }
 
-    _crossfade(from, to, expanding) {
+    /**
+     * Смена содержимого: старое быстро растворяется, новое «вырастает» из формы острова.
+     *
+     * @param {Clutter.Actor} from
+     * @param {Clutter.Actor} to
+     * @param {boolean} growing  остров увеличивается
+     */
+    _transition(from, to, growing) {
         const t = this.theme;
         const d = t.dur(1);
         from.remove_all_transitions();
         to.remove_all_transitions();
+        from.offscreen_redirect = Clutter.OffscreenRedirect.AUTOMATIC_FOR_OPACITY;
+        to.offscreen_redirect = Clutter.OffscreenRedirect.AUTOMATIC_FOR_OPACITY;
         if (d <= 0 || !t.contentFade) {
             from.visible = false;
             from.opacity = 0;
@@ -373,44 +519,36 @@ export class Island extends Emitter {
             to.translation_y = 0;
             return;
         }
+        from.set_pivot_point(0.5, 0);
         from.ease({
             opacity: 0,
-            duration: Math.round(d * 0.25),
+            scale_x: growing ? 1.06 : 0.96,
+            scale_y: growing ? 1.06 : 0.96,
+            duration: Math.round(d * 0.28),
             mode: Clutter.AnimationMode.EASE_OUT_QUAD,
             onComplete: () => {
                 from.visible = false;
+                from.scale_x = from.scale_y = 1;
             },
         });
         to.visible = true;
         to.opacity = 0;
+        // Пока содержимое проявляется, рисуем его одной текстурой: дерево из сотни
+        // актёров не перерисовывается на каждом кадре масштабирования
+        to.offscreen_redirect = Clutter.OffscreenRedirect.ALWAYS;
         to.set_pivot_point(0.5, 0);
-        to.scale_x = to.scale_y = expanding ? 0.94 : 1.06;
-        to.translation_y = expanding ? -8 : 0;
+        to.scale_x = to.scale_y = growing ? 0.92 : 1.08;
+        to.translation_y = growing ? -6 : 0;
         to.ease({
             opacity: 255,
             scale_x: 1,
             scale_y: 1,
             translation_y: 0,
-            delay: Math.round(d * (expanding ? 0.22 : 0.45)),
-            duration: Math.round(d * 0.6),
-            mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
-        });
-    }
-
-    _showView(view, duration) {
-        view.remove_all_transitions();
-        view.visible = true;
-        view.ease({opacity: 255, duration, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
-    }
-
-    _hideView(view, duration) {
-        view.remove_all_transitions();
-        view.ease({
-            opacity: 0,
-            duration,
-            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-            onComplete: () => {
-                view.visible = false;
+            delay: Math.round(d * (growing ? 0.12 : 0.3)),
+            duration: Math.round(d * 0.75),
+            mode: EASE_CONTENT,
+            onStopped: () => {
+                to.offscreen_redirect = Clutter.OffscreenRedirect.AUTOMATIC_FOR_OPACITY;
             },
         });
     }
@@ -441,7 +579,7 @@ export class Island extends Emitter {
         const sources = this.settings.get_strv('activity-sources');
         if (a.source && !sources.includes(a.source))
             return;
-        if (this.settings.get_boolean('pulse-on-activity'))
+        if (this.settings.get_boolean('pulse-on-activity') && this.state !== State.ACTIVITY)
             this.pulse();
         if (this.state === State.EXPANDED) {
             this.expanded.toast(a);
@@ -459,12 +597,12 @@ export class Island extends Emitter {
         this._activityQueue.push(a);
         if (this._activityQueue.length > 6)
             this._activityQueue.shift();
-        if (this.state === State.COMPACT && !this.actor.hover)
+        if (this.state === State.COMPACT && !this.hovered)
             this._nextActivity();
     }
 
     _nextActivity() {
-        if (this.state !== State.COMPACT || this.actor.hover)
+        if (this.state !== State.COMPACT || this.hovered)
             return;
         const a = this._activityQueue.shift();
         if (!a)
@@ -472,54 +610,32 @@ export class Island extends Emitter {
         this._currentActivity = a;
         this.state = State.ACTIVITY;
         this.activity.show(a);
-        this._hideView(this.compact.actor, this.theme.dur(0.25));
-        this.activity.actor.visible = true;
-        this.activity.actor.opacity = 0;
-        this.activity.actor.ease({
-            opacity: 255,
-            delay: this.theme.dur(0.2),
-            duration: this.theme.dur(0.5),
-            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-        });
+        this._transition(this.compact.actor, this.activity.actor, true);
         this._place(true);
         this.emit('state-changed', this.state);
-    }
-
-    _hideActivityView() {
-        this.activity.stop();
-        this._hideView(this.activity.actor, this.theme.dur(0.2));
-        this._currentActivity = null;
     }
 
     _endActivity(immediate = false) {
         if (this.state !== State.ACTIVITY)
             return;
-        this._hideActivityView();
+        this.activity.stop();
+        this._currentActivity = null;
         this.state = State.COMPACT;
-        this._showView(this.compact.actor, this.theme.dur(0.5));
+        this._transition(this.activity.actor, this.compact.actor, false);
         this._place(true);
         this.emit('state-changed', this.state);
         if (!immediate)
             this._timers.timeout(this.theme.dur(1) + 250, () => this._nextActivity());
     }
 
-    /** Лёгкая «пульсация» острова. */
+    /** Лёгкий «толчок» острова: пружина ширины получает импульс. */
     pulse() {
-        if (this.theme.animDuration <= 0)
+        if (this.theme.animDuration <= 0 || !this.actor.mapped)
             return;
-        this.actor.set_pivot_point(0.5, 0.5);
-        this.actor.ease({
-            scale_x: 1.04,
-            scale_y: 1.08,
-            duration: 140,
-            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-            onComplete: () => this.actor.ease({
-                scale_x: 1,
-                scale_y: 1,
-                duration: 420,
-                mode: Clutter.AnimationMode.EASE_OUT_BACK,
-            }),
-        });
+        const s = this._motion.springs;
+        s.w.velocity += 260;
+        s.h.velocity += 90;
+        this._startMotion();
     }
 
     // ================================================================ ввод
@@ -530,7 +646,7 @@ export class Island extends Emitter {
     }
 
     _onHover() {
-        const hover = this.actor.hover;
+        const hover = this.hovered;
         if (hover) {
             this._collapseTimer = this._timers.clear(this._collapseTimer);
             if (this.state !== State.EXPANDED && this.settings.get_boolean('hover-expand') && !this._expandTimer) {
@@ -540,7 +656,7 @@ export class Island extends Emitter {
                     : this.settings.get_int('hover-delay');
                 this._expandTimer = this._timers.timeout(delay, () => {
                     this._expandTimer = 0;
-                    if (this.actor.hover)
+                    if (this.hovered)
                         this.expand();
                 });
             }
@@ -550,7 +666,7 @@ export class Island extends Emitter {
                 this._collapseTimer = this._timers.clear(this._collapseTimer);
                 this._collapseTimer = this._timers.timeout(this.settings.get_int('collapse-delay'), () => {
                     this._collapseTimer = 0;
-                    if (!this.actor.hover && !this._grab)
+                    if (!this.hovered && !this._grab)
                         this.collapse();
                 });
             } else if (this.state === State.COMPACT) {
@@ -573,33 +689,59 @@ export class Island extends Emitter {
         return Clutter.EVENT_PROPAGATE;
     }
 
+    _scrollDelta(event) {
+        const dir = event.get_scroll_direction();
+        if (dir === Clutter.ScrollDirection.UP)
+            return 1;
+        if (dir === Clutter.ScrollDirection.DOWN)
+            return -1;
+        if (dir === Clutter.ScrollDirection.SMOOTH) {
+            const [dx, dy] = event.get_scroll_delta();
+            return Math.abs(dy) >= Math.abs(dx) ? -dy : -dx;
+        }
+        return 0;
+    }
+
     _onScroll(event) {
         if (this.state !== State.COMPACT)
             return Clutter.EVENT_PROPAGATE;
-        // Прокрутка над свёрнутым островом меняет громкость
-        const dir = event.get_scroll_direction();
+        const action = this.settings.get_string('scroll-action');
+        const delta = this._scrollDelta(event);
+        if (action === 'none' || !delta)
+            return Clutter.EVENT_PROPAGATE;
         const c = this.services.controls;
+        if (action === 'workspaces') {
+            // Плавная прокрутка тачпада накапливается до «щелчка»
+            this._wsAcc = (this._wsAcc ?? 0) + delta;
+            const now = Date.now();
+            if (Math.abs(this._wsAcc) < 1 || now - (this._wsLast ?? 0) < 220)
+                return Clutter.EVENT_STOP;
+            const dir = this._wsAcc > 0 ? Meta.MotionDirection.LEFT : Meta.MotionDirection.RIGHT;
+            this._wsAcc = 0;
+            this._wsLast = now;
+            const ws = global.workspace_manager.get_active_workspace().get_neighbor(dir);
+            ws?.activate(global.get_current_time());
+            return Clutter.EVENT_STOP;
+        }
+        if (action === 'brightness') {
+            if (!c.hasBrightness)
+                return Clutter.EVENT_PROPAGATE;
+            c.brightness = Math.max(0, Math.min(1, c.brightness + delta * 0.05));
+            this.showActivity({
+                source: 'system', key: 'brightness', icon: 'display-brightness-symbolic',
+                title: 'Яркость', progress: c.brightness,
+                subtitle: `${Math.round(c.brightness * 100)}%`, duration: 1200,
+            });
+            return Clutter.EVENT_STOP;
+        }
         if (!c.hasVolume)
             return Clutter.EVENT_PROPAGATE;
-        let delta = 0;
-        if (dir === Clutter.ScrollDirection.UP)
-            delta = 0.05;
-        else if (dir === Clutter.ScrollDirection.DOWN)
-            delta = -0.05;
-        else if (dir === Clutter.ScrollDirection.SMOOTH)
-            delta = -event.get_scroll_delta()[1] * 0.05;
-        if (delta) {
-            c.volume = c.volume + delta;
-            this.showActivity({
-                source: 'system',
-                key: 'volume',
-                icon: c.volumeIcon,
-                title: 'Громкость',
-                progress: c.volume,
-                subtitle: `${Math.round(c.volume * 100)}%`,
-                duration: 1200,
-            });
-        }
+        c.volume = c.volume + delta * 0.05;
+        this.showActivity({
+            source: 'system', key: 'volume', icon: c.volumeIcon,
+            title: 'Громкость', progress: c.volume,
+            subtitle: `${Math.round(c.volume * 100)}%`, duration: 1200,
+        });
         return Clutter.EVENT_STOP;
     }
 
@@ -674,7 +816,7 @@ export class Island extends Emitter {
         this.emit('pinned', true);
     }
 
-    /** Получили ли мы действительно клавиатуру (API захвата отличается в GNOME 50). */
+    /** Получили ли мы действительно клавиатуру (API захвата отличается в GNOME 50+). */
     _grabUsable(grab) {
         if (typeof grab.get_seat_state === 'function')
             return (grab.get_seat_state() & Clutter.GrabState.KEYBOARD) !== 0;
@@ -710,25 +852,28 @@ export class Island extends Emitter {
             mode: Clutter.AnimationMode.EASE_OUT_QUAD,
         });
         this.actor.reactive = !hide;
+        if (this._hotzone)
+            this._hotzone.reactive = !hide;
     }
 
     // ================================================================ уничтожение
 
     destroy() {
         this._unpin();
+        this._stopMotion();
         this._timers.destroy();
-        if (this._radiusTimeline)
-            this._radiusTimeline.stop();
         Main.layoutManager.disconnectObject(this);
         Main.overview.disconnectObject(this);
         this.compact.destroy();
         this.activity.destroy();
         this.expanded.destroy();
-        if (this._strut) {
-            Main.layoutManager.removeChrome(this._strut);
-            this._strut.destroy();
-            this._strut = null;
+        for (const a of [this._strut, this._hotzone, this._shadow]) {
+            if (a) {
+                Main.layoutManager.removeChrome(a);
+                a.destroy();
+            }
         }
+        this._strut = this._hotzone = this._shadow = null;
         Main.layoutManager.removeChrome(this.actor);
         this.actor.destroy();
         this.disconnectAll();

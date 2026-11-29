@@ -5,13 +5,13 @@ import * as W from '../ui/widgets.js';
 import {TRANSFORMS, applyTransform, textStats} from '../pure/textTools.js';
 
 const AI_ACTIONS = [
-    ['✨ Лучше', 'Улучши стиль текста, сделай его понятнее и грамотнее, сохранив язык и смысл:'],
-    ['🛠 Ошибки', 'Исправь орфографические, грамматические и пунктуационные ошибки:'],
-    ['🌍 RU⇄EN', 'Переведи: если текст на русском — на английский, иначе — на русский:'],
-    ['👔 Строже', 'Перепиши в официально-деловом стиле:'],
-    ['😊 Проще', 'Перепиши в дружелюбном неформальном стиле:'],
-    ['✂️ Короче', 'Сократи текст примерно вдвое, сохранив главное:'],
-    ['📝 Суть', 'Сделай краткий пересказ в виде списка основных пунктов:'],
+    ['fa:wand-magic-sparkles', 'Лучше', 'Улучши стиль текста, сделай его понятнее и грамотнее, сохранив язык и смысл:'],
+    ['fa:spell-check', 'Ошибки', 'Исправь орфографические, грамматические и пунктуационные ошибки:'],
+    ['fa:globe', 'RU⇄EN', 'Переведи: если текст на русском — на английский, иначе — на русский:'],
+    ['fa:crown', 'Строже', 'Перепиши в официально-деловом стиле:'],
+    ['fa:face-smile', 'Проще', 'Перепиши в дружелюбном неформальном стиле:'],
+    ['fa:scissors', 'Короче', 'Сократи текст примерно вдвое, сохранив главное:'],
+    ['fa:list-check', 'Суть', 'Сделай краткий пересказ в виде списка основных пунктов:'],
 ];
 
 export class TextPage extends BasePage {
@@ -43,7 +43,7 @@ export class TextPage extends BasePage {
         const btns = TRANSFORMS.map(([id, label]) => W.button({label, cls: 'di-chip-btn di-tf-btn', onClick: () => this._apply(id)}));
         right.add_child(W.scroll(W.grid(btns, 2, {fill: true})));
         right.add_child(W.label('ИИ', {cls: 'di-section-title'}));
-        const aiBtns = AI_ACTIONS.map(([label, instr]) => W.button({label, cls: 'di-chip-btn', onClick: () => this._ai(instr)}));
+        const aiBtns = AI_ACTIONS.map(([icon, label, instr]) => W.button({icon, iconSize: 12, label, cls: 'di-chip-btn', onClick: () => this._ai(instr)}));
         right.add_child(W.grid(aiBtns, 3, {fill: true}));
 
         W.add(this.actor, left, right);

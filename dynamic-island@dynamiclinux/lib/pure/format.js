@@ -296,6 +296,44 @@ export function weatherInfo(code, isDay = true) {
 }
 
 /**
+ * «Настроение» погоды: для фона карточки и цвета иконки.
+ *
+ * @param {number} code  код WMO
+ * @param {boolean} [isDay]
+ * @returns {string} clear-day | clear-night | cloudy | fog | rain | snow | storm
+ */
+export function weatherMood(code, isDay = true) {
+    if (code === 0 || code === 1)
+        return isDay ? 'clear-day' : 'clear-night';
+    if (code === 2 || code === 3)
+        return 'cloudy';
+    if (code === 45 || code === 48)
+        return 'fog';
+    if (code >= 95)
+        return 'storm';
+    if ((code >= 71 && code <= 77) || code === 85 || code === 86)
+        return 'snow';
+    if (code >= 51)
+        return 'rain';
+    return isDay ? 'clear-day' : 'clear-night';
+}
+
+const MOOD_TINT = {
+    'clear-day': '#ffd60a',
+    'clear-night': '#e6e6fa',
+    'cloudy': '#c7d3e0',
+    'fog': '#b8bcc4',
+    'rain': '#64d2ff',
+    'snow': '#ffffff',
+    'storm': '#bf5af2',
+};
+
+/** Цвет иконки погоды. */
+export function weatherTint(code, isDay = true) {
+    return MOOD_TINT[weatherMood(code, isDay)];
+}
+
+/**
  * Направление ветра по градусам.
  *
  * @param {number} deg

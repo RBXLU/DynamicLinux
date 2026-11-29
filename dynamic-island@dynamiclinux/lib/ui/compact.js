@@ -2,32 +2,16 @@
 
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
+import Shell from 'gi://Shell';
 import St from 'gi://St';
 
-import {Emitter, Subscriptions, Timers} from '../utils.js';
-import {formatDuration, formatSpeed} from '../pure/format.js';
+import {Emitter, Subscriptions, Timers, runShell} from '../utils.js';
+import {formatDuration, formatSpeed, weatherTint} from '../pure/format.js';
+import {parseLayout} from '../pure/layout.js';
 import * as W from './widgets.js';
 import {PetSprite} from './petSprite.js';
 
 const PET_STEP_MS = 125;
-
-// Порядок отображения виджетов внутри слота
-export const WIDGET_ORDER = ['media', 'pet', 'clock', 'date', 'weather', 'cpu', 'ram', 'temp', 'fps', 'net', 'battery', 'keyboard'];
-
-export const WIDGET_NAMES = {
-    media: 'Музыка (обложка и эквалайзер)',
-    pet: 'Питомец',
-    clock: 'Часы',
-    date: 'Дата',
-    weather: 'Погода',
-    cpu: 'Загрузка CPU',
-    ram: 'Память',
-    temp: 'Температура',
-    fps: 'FPS',
-    net: 'Скорость сети',
-    battery: 'Батарея',
-    keyboard: 'Раскладка',
-};
 
 /** Базовый класс маленького виджета. */
 class CompactWidget {
@@ -236,9 +220,13 @@ class PetWidget extends CompactWidget {
 class WeatherWidget extends CompactWidget {
     constructor(ctx) {
         super(ctx);
+        this._fa = ctx.settings.get_string('icon-pack') === 'fontawesome';
         this._emoji = W.label('', {cls: 'di-cw-emoji'});
+        this._icon = W.icon('weather-clear-symbolic', 14);
         this._temp = W.label('', {cls: 'di-cw-text'});
-        W.add(this.actor, this._emoji, this._temp);
+        this._emoji.visible = !this._fa;
+        this._icon.visible = this._fa;
+        W.add(this.actor, this._emoji, this._icon, this._temp);
         this.subs.on(ctx.services.weather, 'changed', () => this._update());
         this._update();
     }
@@ -250,6 +238,8 @@ class WeatherWidget extends CompactWidget {
         if (!d)
             return;
         this._emoji.text = d.emoji;
+        W.setIcon(this._icon, d.icon);
+        this._icon.style = `color: ${weatherTint(d.code, d.isDay)};`;
         this._temp.text = `${Math.round(d.temp)}°`;
     }
 }
@@ -259,15 +249,15 @@ class StatWidget extends CompactWidget {
         super(ctx);
         this._kind = kind;
         const icons = {
-            cpu: 'power-profile-performance-symbolic',
-            ram: 'media-flash-symbolic',
-            temp: 'weather-clear-symbolic',
-            fps: 'video-x-generic-symbolic',
+            cpu: 'fa:microchip',
+            ram: 'fa:memory',
+            temp: 'fa:temperature-half',
+            fps: 'fa:gauge-high',
             net: 'network-transmit-receive-symbolic',
             battery: 'battery-good-symbolic',
             keyboard: 'preferences-desktop-keyboard-symbolic',
         };
-        this._icon = W.icon(icons[kind], 13, `color: ${ctx.theme.dim};`);
+        this._icon = W.icon(icons[kind], 12, `color: ${ctx.theme.dim};`);
         this._text = W.label('', {cls: 'di-cw-text di-mono'});
         W.add(this.actor, this._icon, this._text);
         const sys = ctx.services.sysmon;
@@ -306,7 +296,7 @@ class StatWidget extends CompactWidget {
             if (s.battery) {
                 text = `${s.battery.percent}%`;
                 const lvl = s.battery.percent > 80 ? 'full' : s.battery.percent > 40 ? 'good' : s.battery.percent > 15 ? 'low' : 'caution';
-                this._icon.icon_name = `battery-${lvl}${s.battery.charging ? '-charging' : ''}-symbolic`;
+                W.setIcon(this._icon, `battery-${lvl}${s.battery.charging ? '-charging' : ''}-symbolic`);
             }
             break;
         case 'keyboard':
@@ -352,7 +342,7 @@ class Indicators extends CompactWidget {
         this._dlLabel = W.label('', {cls: 'di-cw-text di-mono'});
         W.add(this._dl, this._dlIcon, this._dlLabel);
         // ИИ думает
-        this._ai = W.label('✦', {cls: 'di-cw-text', style: `color: ${t.accent};`});
+        this._ai = W.icon('fa:wand-magic-sparkles', 13, `color: ${t.accent};`);
 
         W.add(this.actor, this._rec, this._voice, this._timer, this._dl, this._ai);
 
@@ -407,6 +397,225 @@ class Indicators extends CompactWidget {
     }
 }
 
+/** Точки рабочих столов: активный — вытянутая «таблетка», клик переключает. */
+class WorkspacesWidget extends CompactWidget {
+    constructor(ctx) {
+        super(ctx);
+        this.actor.add_style_class_name('di-workspaces');
+        const wm = global.workspace_manager;
+        this.subs.connect(wm, 'active-workspace-changed', () => this._update());
+        this.subs.connect(wm, 'notify::n-workspaces', () => this._rebuild());
+        this._rebuild();
+    }
+
+    _rebuild() {
+        if (this._destroyed)
+            return;
+        this.actor.destroy_all_children();
+        this._dots = [];
+        const wm = global.workspace_manager;
+        for (let i = 0; i < wm.n_workspaces; i++) {
+            const dot = new St.Button({style_class: 'di-ws-dot', reactive: true, can_focus: false, y_align: Clutter.ActorAlign.CENTER});
+            dot.connect('clicked', () => wm.get_workspace_by_index(i)?.activate(global.get_current_time()));
+            this.actor.add_child(dot);
+            this._dots.push(dot);
+        }
+        this._update(false);
+    }
+
+    _update(animate = true) {
+        if (this._destroyed)
+            return;
+        const active = global.workspace_manager.get_active_workspace_index();
+        const t = this.ctx.theme;
+        this._dots.forEach((dot, i) => {
+            const on = i === active;
+            dot.style = on ? `background-color: ${t.fg};` : '';
+            const w = on ? 18 : 6;
+            if (animate && t.animDuration > 0 && dot.mapped)
+                dot.ease({width: w, duration: 260, mode: Clutter.AnimationMode.EASE_OUT_QUINT});
+            else
+                dot.width = w;
+        });
+    }
+}
+
+/** Активное приложение (как меню приложения в панели). */
+class AppWidget extends CompactWidget {
+    constructor(ctx) {
+        super(ctx);
+        this._icon = new St.Icon({icon_size: 15, y_align: Clutter.ActorAlign.CENTER});
+        this._name = W.label('', {cls: 'di-cw-text di-cw-app'});
+        W.add(this.actor, this._icon, this._name);
+        this.subs.connect(Shell.WindowTracker.get_default(), 'notify::focus-app', () => this._update());
+        this._update();
+    }
+
+    _update() {
+        if (this._destroyed)
+            return;
+        const app = Shell.WindowTracker.get_default().focus_app;
+        this.actor.visible = !!app;
+        if (!app)
+            return;
+        this._icon.gicon = app.get_icon();
+        this._name.text = app.get_name() ?? '';
+    }
+}
+
+/** Название трека бегущей строкой не крутим (это рисует кадры) — просто обрезаем. */
+class NowPlayingWidget extends CompactWidget {
+    constructor(ctx) {
+        super(ctx);
+        this._icon = W.icon('audio-x-generic-symbolic', 12, `color: ${ctx.theme.accent};`);
+        this._text = W.label('', {cls: 'di-cw-text di-cw-track'});
+        W.add(this.actor, this._icon, this._text);
+        this.subs.on(ctx.services.media, 'changed', () => this._update());
+        this._update();
+    }
+
+    _update() {
+        if (this._destroyed)
+            return;
+        const p = this.ctx.services.media.current;
+        this.actor.visible = !!p && !!p.title;
+        if (!p)
+            return;
+        this._text.text = [p.title, p.artist].filter(Boolean).join(' — ');
+        W.setIcon(this._icon, p.playing ? 'audio-x-generic-symbolic' : 'media-playback-pause-symbolic');
+    }
+}
+
+class VolumeWidget extends CompactWidget {
+    constructor(ctx) {
+        super(ctx);
+        this._icon = W.icon('audio-volume-high-symbolic', 13);
+        this._text = W.label('', {cls: 'di-cw-text di-mono'});
+        W.add(this.actor, this._icon, this._text);
+        this.subs.on(ctx.services.controls, 'changed', () => this._update());
+        this._update();
+    }
+
+    _update() {
+        if (this._destroyed)
+            return;
+        const c = this.ctx.services.controls;
+        this.actor.visible = c.hasVolume;
+        W.setIcon(this._icon, c.volumeIcon);
+        this._text.text = c.muted ? '' : `${Math.round(c.volume * 100)}%`;
+    }
+}
+
+/** Колокольчик: «Не беспокоить» и число свежих уведомлений. */
+class NotificationsWidget extends CompactWidget {
+    constructor(ctx) {
+        super(ctx);
+        this._icon = W.icon('preferences-system-notifications-symbolic', 13);
+        this._badge = W.label('', {cls: 'di-badge'});
+        W.add(this.actor, this._icon, this._badge);
+        this._seen = 0;
+        this.subs.on(ctx.services.notifications, 'notification', () => this._update());
+        this.subs.on(ctx.services.controls, 'changed', () => this._update());
+        this.subs.on(ctx.island, 'state-changed', state => {
+            if (state === 'expanded')
+                this._seen = ctx.services.notifications.recent.length;
+            this._update();
+        });
+        this._seen = ctx.services.notifications.recent.length;
+        this._update();
+    }
+
+    _update() {
+        if (this._destroyed)
+            return;
+        const dnd = this.ctx.services.controls.dnd;
+        W.setIcon(this._icon, dnd ? 'notifications-disabled-symbolic' : 'preferences-system-notifications-symbolic');
+        const unseen = Math.max(0, this.ctx.services.notifications.recent.length - this._seen);
+        this._badge.visible = unseen > 0;
+        this._badge.text = unseen > 9 ? '9+' : `${unseen}`;
+        this._badge.style = `background-color: ${this.ctx.theme.danger};`;
+    }
+}
+
+/** «Кофе»: кнопка, запрещающая сон. */
+class CaffeineWidget extends CompactWidget {
+    constructor(ctx) {
+        super(ctx);
+        this._btn = W.iconButton('fa:mug-hot', () => {
+            const c = ctx.services.controls;
+            c.caffeine = !c.caffeine;
+        }, {cls: 'di-cw-btn', size: 13});
+        this._btn.accessible_name = 'Не засыпать';
+        this.actor.add_child(this._btn);
+        this.subs.on(ctx.services.controls, 'changed', () => this._update());
+        this._update();
+    }
+
+    _update() {
+        if (this._destroyed)
+            return;
+        const on = this.ctx.services.controls.caffeine;
+        this._btn._icon.style = `color: ${on ? this.ctx.theme.warning : this.ctx.theme.faint};`;
+    }
+}
+
+/** Вывод своей команды (как genmon / i3blocks). */
+class CustomWidget extends CompactWidget {
+    constructor(ctx) {
+        super(ctx);
+        const s = ctx.settings;
+        const iconName = s.get_string('custom-widget-icon');
+        this._icon = W.icon(iconName.includes('-symbolic') ? iconName : `fa:${iconName || 'terminal'}`, 12, `color: ${ctx.theme.dim};`);
+        this._icon.visible = !!iconName;
+        this._text = W.label('…', {cls: 'di-cw-text di-cw-custom'});
+        this._btn = new St.Button({child: W.add(W.hbox({style_class: 'di-cw'}), this._icon, this._text), reactive: true, can_focus: false});
+        this._btn.connect('clicked', () => {
+            const cmd = s.get_string('custom-widget-click');
+            if (cmd)
+                runShell(cmd).catch(e => console.error(`[dynamic-island] custom click: ${e.message}`));
+            else
+                ctx.island.expand({pin: true});
+        });
+        this.actor.add_child(this._btn);
+        this._timers = new Timers();
+        this.subs.connect(s, 'changed::custom-widget-command', () => this._refresh());
+        this._refresh();
+    }
+
+    async _refresh() {
+        if (this._destroyed)
+            return;
+        this._timers.clear(this._loop);
+        const cmd = this.ctx.settings.get_string('custom-widget-command');
+        if (cmd && !this._busy) {
+            this._busy = true;
+            try {
+                const r = await runShell(cmd);
+                if (this._destroyed)
+                    return;
+                const line = (r.stdout || r.stderr).split('\n').find(l => l.trim()) ?? '';
+                this._text.text = line.trim().slice(0, 60) || '—';
+            } catch {
+                if (!this._destroyed)
+                    this._text.text = '⚠';
+            } finally {
+                this._busy = false;
+            }
+        }
+        if (this._destroyed)
+            return;
+        this.actor.visible = !!cmd;
+        const sec = Math.max(1, this.ctx.settings.get_int('custom-widget-interval'));
+        this._loop = this._timers.timeout(sec * 1000, () => this._refresh());
+    }
+
+    destroy() {
+        this._destroyed = true;
+        this._timers.destroy();
+        super.destroy();
+    }
+}
+
 const FACTORIES = {
     clock: ctx => new ClockWidget(ctx, 'clock'),
     date: ctx => new ClockWidget(ctx, 'date'),
@@ -420,16 +629,14 @@ const FACTORIES = {
     net: ctx => new StatWidget(ctx, 'net'),
     battery: ctx => new StatWidget(ctx, 'battery'),
     keyboard: ctx => new StatWidget(ctx, 'keyboard'),
+    workspaces: ctx => new WorkspacesWidget(ctx),
+    app: ctx => new AppWidget(ctx),
+    nowplaying: ctx => new NowPlayingWidget(ctx),
+    volume: ctx => new VolumeWidget(ctx),
+    notifications: ctx => new NotificationsWidget(ctx),
+    caffeine: ctx => new CaffeineWidget(ctx),
+    custom: ctx => new CustomWidget(ctx),
 };
-
-/** Разбирает настройку compact-layout. */
-export function parseLayout(json) {
-    let layout = {};
-    try {
-        layout = JSON.parse(json);
-    } catch {}
-    return layout;
-}
 
 export class CompactView extends Emitter {
     constructor(ctx) {
@@ -469,17 +676,18 @@ export class CompactView extends Emitter {
     _build() {
         const layout = parseLayout(this.ctx.settings.get_string('compact-layout'));
         const slots = {left: this._left, center: this._center, right: this._right};
-        for (const id of WIDGET_ORDER) {
-            const slot = layout[id];
-            if (!slot || slot === 'hidden' || !slots[slot] || !FACTORIES[id])
-                continue;
-            try {
-                const w = FACTORIES[id](this.ctx);
-                slots[slot].add_child(w.actor);
-                w.refresh();
-                this._widgets.push(w);
-            } catch (e) {
-                console.error(`[dynamic-island] compact widget ${id}: ${e.message}`);
+        for (const [slot, ids] of Object.entries(layout)) {
+            for (const id of ids) {
+                if (!FACTORIES[id])
+                    continue;
+                try {
+                    const w = FACTORIES[id](this.ctx);
+                    slots[slot].add_child(w.actor);
+                    w.refresh();
+                    this._widgets.push(w);
+                } catch (e) {
+                    console.error(`[dynamic-island] compact widget ${id}: ${e.message}`);
+                }
             }
         }
         // Индикаторы всегда в правом слоте, первыми
@@ -506,11 +714,14 @@ export class CompactView extends Emitter {
         const side = Math.ceil(Math.max(l, r));
         this._leftBin.width = side;
         this._rightBin.width = side;
-        let pad = 24;
+        let pad = 28;
         try {
-            pad = this._box.get_theme_node().get_horizontal_padding();
+            if (this._box.get_stage())
+                pad = this._box.get_theme_node().get_horizontal_padding();
         } catch {}
-        return side * 2 + c + pad + 12;
+        // Промежутки между тремя слотами
+        const gap = (this._box.layout_manager?.spacing ?? 12) * 2;
+        return side * 2 + c + pad + gap + 6;
     }
 
     queueSize() {

@@ -5,7 +5,7 @@ import GLib from 'gi://GLib';
 
 import {BasePage} from './base.js';
 import * as W from '../ui/widgets.js';
-import {windDirection} from '../pure/format.js';
+import {weatherMood, weatherTint, windDirection} from '../pure/format.js';
 
 function dayName(dateStr, i) {
     if (i === 0)
@@ -22,6 +22,7 @@ export class WeatherPage extends BasePage {
     constructor(ctx) {
         super(ctx, {cls: 'di-weather'});
         const t = this.theme;
+        this._fa = this.settings.get_string('icon-pack') === 'fontawesome';
 
         const top = W.hbox({style_class: 'di-toolbar', x_expand: true});
         this._place = W.label('', {cls: 'di-heading', expand: true});
@@ -37,11 +38,15 @@ export class WeatherPage extends BasePage {
         const now = W.card(true, {cls: 'di-weather-now'});
         now.width = 260;
         this._emoji = W.label('', {cls: 'di-weather-big-emoji'});
+        this._icon = W.icon('weather-clear-symbolic', 44, 'padding-right: 14px;');
+        this._emoji.visible = !this._fa;
+        this._icon.visible = this._fa;
+        this._now = now;
         this._temp = W.label('', {cls: 'di-weather-big-temp'});
         this._desc = W.label('', {cls: 'di-weather-desc'});
         this._details = W.label('', {cls: 'di-small', wrap: true, style: `color: ${t.dim};`});
         const head = W.hbox({x_expand: true});
-        W.add(head, this._emoji, this._temp);
+        W.add(head, this._emoji, this._icon, this._temp);
         W.add(now, head, this._desc, this._details);
 
         const right = W.vbox({x_expand: true, y_expand: true, style_class: 'di-col'});
@@ -55,6 +60,16 @@ export class WeatherPage extends BasePage {
 
         this.subs.on(this.services.weather, 'changed', () => this._render());
         this._render();
+    }
+
+    /** Иконка погоды: Font Awesome с цветом по погоде или эмодзи. */
+    _weatherIcon(item, size, cls) {
+        if (!this._fa)
+            return W.label(item.emoji, {cls});
+        const isDay = item.icon ? !item.icon.includes('night') : true;
+        const ic = W.icon(item.icon, size, `color: ${weatherTint(item.code, isDay)};`);
+        ic.add_style_class_name(cls);
+        return ic;
     }
 
     _render() {
@@ -73,6 +88,11 @@ export class WeatherPage extends BasePage {
         }
         const u = w.unitSymbol;
         this._emoji.text = d.emoji;
+        W.setIcon(this._icon, d.icon);
+        this._icon.style = `color: ${weatherTint(d.code, d.isDay)}; padding-right: 14px;`;
+        for (const m of ['clear-day', 'clear-night', 'cloudy', 'fog', 'rain', 'snow', 'storm'])
+            this._now.remove_style_class_name(`di-mood-${m}`);
+        this._now.add_style_class_name(`di-mood-${weatherMood(d.code, d.isDay)}`);
         this._temp.text = `${Math.round(d.temp)}${u}`;
         this._desc.text = d.text;
         this._details.text = [
@@ -88,13 +108,13 @@ export class WeatherPage extends BasePage {
         for (const h of d.hourly ?? []) {
             const c = W.vbox({style_class: 'di-hour'});
             const time = W.label(h.time.slice(11, 16), {cls: 'di-small', style: `color: ${t.dim};`});
-            const e = W.label(h.emoji, {cls: 'di-hour-emoji'});
+            const e = this._weatherIcon(h, 18, 'di-hour-emoji');
             const tmp = W.label(`${Math.round(h.temp)}°`, {cls: 'di-mono'});
             for (const a of [time, e, tmp])
                 a.x_align = Clutter.ActorAlign.CENTER;
             W.add(c, time, e, tmp);
             if (h.pop) {
-                const p = W.label(`💧${h.pop}%`, {cls: 'di-tiny', style: 'color: #64d2ff;'});
+                const p = W.label(`${h.pop}%`, {cls: 'di-tiny', style: 'color: #64d2ff;'});
                 p.x_align = Clutter.ActorAlign.CENTER;
                 c.add_child(p);
             }
@@ -109,8 +129,8 @@ export class WeatherPage extends BasePage {
             const row = W.hbox({style_class: 'di-day-row', x_expand: true});
             const name = W.label(dayName(day.date, i), {cls: 'di-small'});
             name.width = 110;
-            const e = W.label(day.emoji, {cls: 'di-day-emoji'});
-            const pop = W.label(day.pop ? `💧${day.pop}%` : '', {cls: 'di-tiny', style: 'color: #64d2ff;'});
+            const e = this._weatherIcon(day, 16, 'di-day-emoji');
+            const pop = W.label(day.pop ? `${day.pop}%` : '', {cls: 'di-tiny', style: 'color: #64d2ff;'});
             pop.width = 52;
             const lo = W.label(`${Math.round(day.min)}°`, {cls: 'di-small di-mono', style: `color: ${t.dim};`});
             lo.width = 36;

@@ -7,12 +7,17 @@ import * as W from '../ui/widgets.js';
 import {PRESETS} from '../theme.js';
 
 const ANIMATIONS = [
-    ['spring', '🌀 Пружина'],
-    ['smooth', '🌊 Плавно'],
-    ['bounce', '🏀 Отскок'],
-    ['elastic', '🪀 Резинка'],
-    ['linear', '➖ Линейно'],
-    ['none', '⛔ Без анимаций'],
+    ['spring', 'Пружина'],
+    ['smooth', 'Плавно'],
+    ['bounce', 'Отскок'],
+    ['elastic', 'Резинка'],
+    ['linear', 'Быстро'],
+    ['none', 'Без анимаций'],
+];
+
+const STYLES = [
+    ['island', 'fa:circle-dot', 'Остров'],
+    ['notch', 'fa:display', 'Чёлка MacBook'],
 ];
 
 const ACCENTS = ['#0a84ff', '#30d158', '#ff9f0a', '#ff375f', '#bf5af2', '#64d2ff', '#ffd60a', '#ff453a', '#e95420', '#ffffff'];
@@ -25,6 +30,14 @@ export class SettingsPage extends BasePage {
 
         // ---------- колонка 1: оформление
         const col1 = W.vbox({style_class: 'di-col', x_expand: true});
+        col1.add_child(W.label('Вид', {cls: 'di-section-title'}));
+        const styleBtns = STYLES.map(([id, icon, label]) => {
+            const b = W.button({icon, label, cls: 'di-chip-btn', expand: true, onClick: () => s.set_string('island-style', id)});
+            if (s.get_string('island-style') === id)
+                W.setAccent(b, t, true);
+            return b;
+        });
+        col1.add_child(W.grid(styleBtns, 2, {fill: true}));
         col1.add_child(W.label('Тема', {cls: 'di-section-title'}));
         const presetBtns = Object.entries(PRESETS).map(([id, p]) => {
             const b = W.button({cls: 'di-preset', expand: true, onClick: () => this._applyPreset(id)});
@@ -76,9 +89,21 @@ export class SettingsPage extends BasePage {
             ['shelf-auto-add', 'Файлы из буфера → на полку'],
             ['shadow', 'Тень'],
         ];
+        const scroll = W.hbox({style_class: 'di-chips', x_expand: true});
+        for (const [id, icon, tip] of [['volume', 'audio-volume-high-symbolic', 'Колесо: громкость'],
+            ['workspaces', 'fa:table-cells-large', 'Колесо: рабочие столы'], ['brightness', 'display-brightness-symbolic', 'Колесо: яркость']]) {
+            const b = W.button({icon, label: tip.replace('Колесо: ', ''), cls: 'di-chip-btn', expand: true,
+                onClick: () => s.set_string('scroll-action', id)});
+            b.accessible_name = tip;
+            if (s.get_string('scroll-action') === id)
+                W.setAccent(b, t, true);
+            scroll.add_child(b);
+        }
         const list = W.vbox({x_expand: true});
         for (const [key, title] of rows)
             list.add_child(W.switchRow(title, s.get_boolean(key), v => s.set_boolean(key, v), t));
+        col2.add_child(W.label('Колесо мыши над островом', {cls: 'di-section-title'}));
+        col2.add_child(scroll);
         col2.add_child(W.scroll(list));
 
         const bottom = W.hbox({style_class: 'di-chips', x_expand: true});

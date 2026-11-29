@@ -5,6 +5,9 @@
    ========================================================================== */
 
 /* ---------- сам остров ---------- */
+/* Тень — картинка-«девятисрезка»: масштабируется без пересчёта размытия */
+.di-shadow { border-image: url("assets/shadow.png") 52; }
+
 .di-island {
   color: #fff;
   font-feature-settings: "tnum";
@@ -12,44 +15,88 @@
 
 .di-compact-box {
   padding: 0 14px;
-  spacing: 10px;
+  spacing: 12px;
 }
+.di-notch .di-compact-box { padding: 0 16px; }
 
-.di-slot { spacing: 8px; }
+.di-slot { spacing: 10px; }
 
-.di-cw { spacing: 5px; }
-.di-cw-clock { font-weight: 700; font-size: 1.05em; }
-.di-cw-text { font-weight: 600; font-size: 0.92em; }
+.di-cw { spacing: 6px; }
+.di-cw-clock { font-weight: 800; font-size: 1.04em; }
+.di-cw-text { font-weight: 600; font-size: 0.9em; }
 .di-cw-emoji { font-size: 1.05em; }
 .di-cw-art { border-radius: 6px; }
+.di-cw-app { max-width: 170px; }
+.di-cw-track { max-width: 200px; }
+.di-cw-custom { max-width: 220px; }
+.di-btn.di-cw-btn { padding: 4px; border-radius: 99px; background-color: transparent; }
+.di-btn.di-cw-btn:hover { background-color: rgba(255,255,255,0.12); }
 .di-mono { font-feature-settings: "tnum"; }
 
-.di-indicators { spacing: 8px; }
-.di-ind { spacing: 4px; }
+.di-badge {
+  font-size: 0.7em;
+  font-weight: 800;
+  color: #fff;
+  border-radius: 99px;
+  padding: 0 5px;
+  min-width: 8px;
+}
+
+/* рабочие столы */
+.di-workspaces { spacing: 5px; }
+.di-ws-dot {
+  height: 6px;
+  width: 6px;
+  border-radius: 3px;
+  background-color: rgba(255,255,255,0.32);
+}
+.di-ws-dot:hover { background-color: rgba(255,255,255,0.6); }
+
+.di-indicators { spacing: 10px; }
+.di-ind { spacing: 5px; }
 .di-rec-dot { background-color: #ff453a; border-radius: 4px; }
 
 .di-visualizer { spacing: 2px; padding: 0 2px; }
 .di-visualizer-bar { background-color: #0a84ff; border-radius: 2px; }
 
 /* ---------- живая активность ---------- */
-.di-activity-box { padding: 0 16px 0 12px; spacing: 12px; }
-.di-activity-icon { min-width: 28px; }
+.di-activity-box { padding: 0 18px 0 12px; spacing: 12px; }
+.di-activity-icon { min-width: 30px; }
 .di-activity-emoji { font-size: 26px; }
-.di-activity-texts { spacing: 2px; }
+.di-activity-texts { spacing: 3px; }
 .di-activity-title { font-weight: 700; }
-.di-activity-subtitle { font-size: 0.88em; }
+.di-activity-subtitle { font-size: 0.86em; }
 .di-activity-actions { spacing: 4px; }
-.di-activity-btn { padding: 6px; border-radius: 99px; }
+.di-activity-btn { padding: 7px; border-radius: 99px; }
 
 /* ---------- раскрытый остров ---------- */
-.di-expanded { padding: 10px 14px 14px 14px; spacing: 8px; }
+.di-expanded { padding: 10px 14px 14px 14px; spacing: 10px; }
+.di-notch .di-expanded { padding-top: 8px; }
 .di-header { spacing: 8px; padding: 0 2px; }
-.di-tabs { spacing: 2px; }
-.di-tab { padding: 7px 9px; border-radius: 12px; background-color: transparent; }
-.di-tab:hover { background-color: rgba(255,255,255,0.10); }
-.di-header-title { font-weight: 700; padding-left: 8px; }
-.di-header-clock { font-weight: 700; padding: 0 6px; }
-.di-header-btn { padding: 6px; border-radius: 99px; }
+.di-tabs-wrap {
+  background-color: rgba(255,255,255,0.06);
+  border-radius: 99px;
+  padding: 3px;
+}
+.di-tab-indicator { border-radius: 99px; }
+.di-tabs { spacing: 1px; }
+.di-btn.di-tab {
+  padding: 7px 9px;
+  border-radius: 99px;
+  background-color: transparent;
+  color: rgba(255,255,255,0.58);
+  transition-duration: 160ms;
+}
+.di-btn.di-tab:hover { background-color: rgba(255,255,255,0.08); color: #fff; }
+.di-btn.di-tab:checked, .di-btn.di-tab:checked:hover { background-color: transparent; }
+.di-header-title { font-weight: 800; padding-left: 10px; font-size: 1.02em; }
+.di-header-clock { font-weight: 700; padding: 0 6px; color: rgba(255,255,255,0.62); }
+.di-btn.di-header-btn {
+  padding: 7px;
+  border-radius: 99px;
+  background-color: rgba(255,255,255,0.07);
+}
+.di-btn.di-header-btn:hover { background-color: rgba(255,255,255,0.16); }
 .di-toast {
   spacing: 6px;
   padding: 4px 12px;
@@ -66,7 +113,7 @@
   border-radius: 12px;
   padding: 6px 10px;
   background-color: rgba(255,255,255,0.08);
-  transition-duration: 150ms;
+  transition-duration: 140ms;
 }
 .di-btn:hover { background-color: rgba(255,255,255,0.16); }
 .di-btn:active { background-color: rgba(255,255,255,0.24); }
@@ -80,13 +127,15 @@
 .di-mini { padding: 4px 6px; font-size: 0.85em; }
 
 .di-card {
-  background-color: rgba(255,255,255,0.07);
-  border-radius: 18px;
+  background-color: rgba(255,255,255,0.065);
+  border: 1px solid rgba(255,255,255,0.05);
+  border-radius: 20px;
   padding: 12px 14px;
   spacing: 8px;
 }
 
 .di-heading { font-weight: 800; font-size: 1.08em; }
+.di-icon-heading { spacing: 8px; }
 .di-section-title { font-weight: 700; font-size: 0.82em; color: rgba(255,255,255,0.55); padding: 4px 2px 0 2px; }
 .di-small { font-size: 0.86em; }
 .di-tiny { font-size: 0.74em; }
@@ -134,30 +183,76 @@
 .di-toolbar { spacing: 6px; }
 
 /* ---------- главная ---------- */
-.di-clock-card { padding: 12px 16px; }
-.di-big-clock { font-size: 2.8em; font-weight: 800; }
-.di-clip-mini, .di-note-mini { border-radius: 18px; padding: 10px 14px; background-color: rgba(255,255,255,0.07); }
-.di-clip-mini:hover, .di-note-mini:hover { background-color: rgba(255,255,255,0.12); }
-.di-clip-mini StBoxLayout, .di-note-mini StBoxLayout { spacing: 4px; }
-.di-weather-mini, .di-sys-mini { border-radius: 18px; padding: 10px 14px; background-color: rgba(255,255,255,0.07); }
-.di-weather-mini:hover, .di-sys-mini:hover { background-color: rgba(255,255,255,0.12); }
-.di-weather-emoji { font-size: 30px; padding-right: 10px; }
-.di-weather-temp { font-size: 1.4em; font-weight: 800; }
+.di-clock-card { padding: 12px 14px 10px 14px; spacing: 2px; }
+.di-big-clock { font-size: 2.6em; font-weight: 800; }
+.di-big-clock-sec { font-size: 1em; font-weight: 700; padding-bottom: 6px; }
+.di-clock-date { font-size: 0.92em; font-weight: 600; padding-bottom: 6px; }
+
+/* мини-календарь */
+.di-cal { spacing: 2px; }
+.di-cal-head { spacing: 2px; padding-bottom: 2px; }
+.di-cal-title { padding: 2px 4px; border-radius: 8px; background-color: transparent; }
+.di-cal-title:hover { background-color: rgba(255,255,255,0.08); }
+.di-cal-title-label { font-weight: 700; font-size: 0.86em; }
+.di-cal-nav { padding: 5px; background-color: transparent; }
+.di-cal-nav:hover { background-color: rgba(255,255,255,0.10); }
+.di-cal-grid { spacing: 1px; }
+.di-cal-row { spacing: 0; }
+.di-cal-dow { font-size: 0.66em; font-weight: 700; text-align: center; }
+.di-cal-day { font-size: 0.76em; font-weight: 600; min-width: 22px; min-height: 18px; text-align: center; border-radius: 9px; padding: 1px 0; }
+.di-cal-today { font-weight: 800; }
+
+/* погода: фон по погоде */
+.di-weather-tile { padding: 12px 14px; }
+.di-weather-tile, .di-weather-now { color: #fff; }
+.di-mood-clear-day { background-gradient-direction: vertical; background-gradient-start: #2f80ed; background-gradient-end: #56a8f5; border: none; }
+.di-mood-clear-night { background-gradient-direction: vertical; background-gradient-start: #0f1a3a; background-gradient-end: #2c3e74; border: none; }
+.di-mood-cloudy { background-gradient-direction: vertical; background-gradient-start: #4b5d73; background-gradient-end: #74869b; border: none; }
+.di-mood-fog { background-gradient-direction: vertical; background-gradient-start: #5d6470; background-gradient-end: #8a919c; border: none; }
+.di-mood-rain { background-gradient-direction: vertical; background-gradient-start: #23395b; background-gradient-end: #406e8e; border: none; }
+.di-mood-snow { background-gradient-direction: vertical; background-gradient-start: #5b7a9a; background-gradient-end: #9fb8cf; border: none; }
+.di-mood-storm { background-gradient-direction: vertical; background-gradient-start: #2b1d4a; background-gradient-end: #4e3a7a; border: none; }
+.di-weather-emoji { font-size: 28px; padding-right: 10px; }
+.di-weather-temp { font-size: 1.45em; font-weight: 800; }
+
+/* плитки системы / буфера / заметки */
+.di-tiles-row { spacing: 10px; }
+.di-sys-tile, .di-clip-tile, .di-note-tile { padding: 10px 12px; }
+.di-sys-tile:hover, .di-clip-tile:hover, .di-note-tile:hover { background-color: rgba(255,255,255,0.10); }
+.di-sys-tile-box { spacing: 10px; }
+.di-ring-box { spacing: 3px; }
+.di-ring-value { font-weight: 800; font-size: 0.82em; }
+.di-net-box { spacing: 3px; }
+.di-net-row { spacing: 5px; }
+.di-tile-head { spacing: 6px; padding-bottom: 3px; }
+.di-tile-caption { font-size: 0.78em; font-weight: 700; }
+
+/* «Пункт управления» */
+.di-toggles { spacing: 6px; }
+.di-toggles .di-grid-row { spacing: 6px; }
+.di-tile { padding: 6px 8px 6px 6px; border-radius: 99px; }
+.di-tile:checked { background-color: rgba(255,255,255,0.14); }
+.di-tile-content { spacing: 8px; }
+.di-tile-icon { width: 28px; height: 28px; border-radius: 99px; background-color: rgba(255,255,255,0.10); }
+.di-tile-label { font-size: 0.8em; font-weight: 600; }
+.di-sliders { padding: 6px 10px; spacing: 2px; }
+.di-slider-row { spacing: 6px; }
+.di-slider-icon { padding: 6px; min-width: 16px; }
+.di-action { padding: 8px 2px 6px 2px; border-radius: 16px; font-size: 0.74em; }
+.di-action .di-btn-content { spacing: 5px; }
+.di-power-action { font-size: 0.76em; }
+.di-power-row { spacing: 4px; }
+.di-power-btn { padding: 8px; border-radius: 12px; }
+
+/* старые классы главной (используются и на других страницах) */
+.di-clip-mini, .di-note-mini, .di-weather-mini, .di-sys-mini { border-radius: 20px; padding: 10px 14px; }
 .di-stat-row { spacing: 8px; padding: 2px 0; }
 .di-stat-name { min-width: 34px; font-weight: 700; }
 .di-stat-value { min-width: 38px; text-align: right; }
 
-.di-toggles { spacing: 6px; }
-.di-toggle { padding: 10px; border-radius: 14px; }
-.di-sliders { padding: 6px 10px; spacing: 2px; }
-.di-slider-row { spacing: 4px; }
-.di-action { padding: 8px 4px; border-radius: 14px; font-size: 0.82em; }
-.di-action .di-btn-content { spacing: 4px; }
-.di-power-row { spacing: 4px; }
-.di-power-btn { padding: 8px; border-radius: 12px; }
-
 /* ---------- музыка ---------- */
 .di-media-card { padding: 14px; spacing: 10px; }
+.di-media-card .di-media-art { border-radius: 14px; }
 .di-media-top { spacing: 14px; }
 .di-media-texts { spacing: 3px; }
 .di-media-app { spacing: 6px; }
@@ -169,7 +264,8 @@
 .di-media-btn:hover { background-color: rgba(255,255,255,0.12); }
 .di-media-btn-small { padding: 6px; border-radius: 99px; background-color: transparent; }
 .di-media-btn-small:hover { background-color: rgba(255,255,255,0.12); }
-.di-media-play { padding: 12px; border-radius: 99px; background-color: rgba(255,255,255,0.16); }
+.di-media-play { padding: 12px; border-radius: 99px; background-color: #fff; color: #000; }
+.di-media-play:hover { background-color: rgba(255,255,255,0.85); }
 
 /* ---------- лаунчер ---------- */
 .di-search-entry { font-size: 1.15em; padding: 10px 14px; border-radius: 16px; }
@@ -270,12 +366,13 @@
 .di-weather-main { spacing: 10px; }
 .di-weather-now { spacing: 6px; }
 .di-weather-big-emoji { font-size: 54px; padding-right: 10px; }
+.di-weather-now { padding: 16px; }
 .di-weather-big-temp { font-size: 3em; font-weight: 800; }
 .di-weather-desc { font-size: 1.1em; font-weight: 700; }
 .di-hourly { spacing: 6px; padding-bottom: 6px; }
 .di-hourly-scroll { min-height: 96px; max-height: 110px; }
 .di-hour { padding: 8px 10px; border-radius: 14px; background-color: rgba(255,255,255,0.07); spacing: 3px; min-width: 46px; }
-.di-hour-emoji { font-size: 20px; }
+.di-hour-emoji { font-size: 20px; padding: 2px 0; }
 .di-daily { spacing: 2px; }
 .di-day-row { spacing: 10px; padding: 5px 8px; border-radius: 10px; }
 .di-day-emoji { font-size: 18px; min-width: 28px; }
@@ -312,6 +409,20 @@
    Светлые темы
    ========================================================================== */
 .di-light { color: #1c1c1e; }
+.di-light .di-tabs-wrap,
+.di-light .di-header-btn,
+.di-light .di-tile-icon { background-color: rgba(0,0,0,0.06); }
+.di-light .di-tab { color: rgba(0,0,0,0.5); }
+.di-light .di-tab:hover { background-color: rgba(0,0,0,0.06); color: #1c1c1e; }
+.di-light .di-tile:checked { background-color: rgba(0,0,0,0.08); }
+.di-light .di-ws-dot { background-color: rgba(0,0,0,0.25); }
+.di-light .di-card { border: 1px solid rgba(0,0,0,0.05); }
+.di-light .di-media-play { background-color: #1c1c1e; color: #fff; }
+.di-light .di-cal-title:hover,
+.di-light .di-cal-nav:hover,
+.di-light .di-sys-tile:hover,
+.di-light .di-clip-tile:hover,
+.di-light .di-note-tile:hover { background-color: rgba(0,0,0,0.08); }
 .di-light .di-btn { background-color: rgba(0,0,0,0.06); }
 .di-light .di-btn:hover { background-color: rgba(0,0,0,0.11); }
 .di-light .di-btn:active { background-color: rgba(0,0,0,0.16); }

@@ -2,13 +2,13 @@
 
 import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
-import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 import Cairo from 'cairo';
 
 import {parseColor} from '../pure/format.js';
+import {resolveIcon} from './icons.js';
 
 const VISUALIZER_STEP_MS = 110;
 
@@ -83,12 +83,25 @@ export function label(text = '', opts = {}) {
  * @returns {St.Icon}
  */
 export function icon(iconName, size = 16, style = '') {
-    const params = {icon_size: size, style, y_align: Clutter.ActorAlign.CENTER};
-    if (iconName instanceof Gio.Icon)
-        params.gicon = iconName;
-    else
-        params.icon_name = iconName;
-    return new St.Icon(params);
+    return new St.Icon({
+        gicon: resolveIcon(iconName),
+        icon_size: size,
+        style,
+        y_align: Clutter.ActorAlign.CENTER,
+    });
+}
+
+/**
+ * Сменить иконку у St.Icon (с учётом набора Font Awesome).
+ *
+ * @param {St.Icon} stIcon
+ * @param {string|Gio.Icon} name
+ */
+export function setIcon(stIcon, name) {
+    if (!stIcon || stIcon._diName === name)
+        return;
+    stIcon._diName = name;
+    stIcon.gicon = resolveIcon(name);
 }
 
 /**
@@ -684,4 +697,156 @@ export function pulse(actor, scale = 1.08, duration = 160) {
 export function fadeIn(actor, duration = 200, delay = 0) {
     actor.opacity = 0;
     actor.ease({opacity: 255, duration, delay, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+}
+
+/**
+ * Плитка-переключатель (как в «Пункте управления»): иконка в кружке и подпись.
+ *
+ * @param {object} opts
+ * @param {string} opts.icon
+ * @param {string} opts.label
+ * @param {Function} opts.onClick
+ * @returns {St.Button}
+ */
+export function toggleTile(opts) {
+    const content = hbox({style_class: 'di-tile-content', x_expand: true});
+    const bubble = new St.Bin({style_class: 'di-tile-icon', y_align: Clutter.ActorAlign.CENTER});
+    const ic = icon(opts.icon, 13);
+    bubble.set_child(ic);
+    const lb = label(opts.label, {cls: 'di-tile-label', expand: true});
+    add(content, bubble, lb);
+    const btn = new St.Button({
+        style_class: 'di-btn di-tile',
+        child: content,
+        can_focus: true,
+        track_hover: true,
+        x_expand: true,
+    });
+    btn._icon = ic;
+    btn._bubble = bubble;
+    btn._label = lb;
+    btn.accessible_name = opts.label;
+    if (opts.onClick)
+        btn.connect('clicked', () => opts.onClick(btn));
+    return btn;
+}
+
+/** Включает/выключает плитку-переключатель. */
+export function setTile(btn, theme, on) {
+    if (btn._tileOn === on)
+        return;
+    btn._tileOn = on;
+    btn._bubble.style = on ? `background-color: ${theme.accent};` : '';
+    btn._icon.style = on ? `color: ${theme.accentText};` : '';
+    if (on)
+        btn.add_style_pseudo_class('checked');
+    else
+        btn.remove_style_pseudo_class('checked');
+}
+
+const WEEKDAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+
+/**
+ * Маленький календарь на месяц с переключением месяцев.
+ */
+export class MiniCalendar {
+    /**
+     * @param {object} theme
+     * @param {object} [opts]
+     * @param {Function} [opts.onTitleClick]
+     */
+    constructor(theme, opts = {}) {
+        this._theme = theme;
+        this.actor = vbox({style_class: 'di-cal', x_expand: true});
+        const head = hbox({style_class: 'di-cal-head', x_expand: true});
+        this._title = new St.Button({style_class: 'di-cal-title', x_expand: true, x_align: Clutter.ActorAlign.START, can_focus: true});
+        this._titleLabel = label('', {cls: 'di-cal-title-label'});
+        this._title.set_child(this._titleLabel);
+        if (opts.onTitleClick)
+            this._title.connect('clicked', () => opts.onTitleClick());
+        const prev = iconButton('go-previous-symbolic', () => this.shift(-1), {cls: 'di-cal-nav', size: 10});
+        const next = iconButton('go-next-symbolic', () => this.shift(1), {cls: 'di-cal-nav', size: 10});
+        add(head, this._title, prev, next);
+        this._grid = vbox({style_class: 'di-cal-grid', x_expand: true});
+        add(this.actor, head, this._grid);
+        this._offset = 0;
+        this.update();
+    }
+
+    shift(delta) {
+        this._offset += delta;
+        this.update();
+    }
+
+    reset() {
+        if (this._offset !== 0) {
+            this._offset = 0;
+            this.update();
+        }
+    }
+
+    update() {
+        const now = GLib.DateTime.new_now_local();
+        const todayKey = now.format('%Y-%m-%d');
+        if (this._offset === 0 && this._renderedFor === todayKey)
+            return;
+        this._renderedFor = this._offset === 0 ? todayKey : null;
+        const first = GLib.DateTime.new_local(now.get_year(), now.get_month(), 1, 0, 0, 0).add_months(this._offset);
+        this._titleLabel.text = first.format('%OB %Y') ?? '';
+        this._grid.destroy_all_children();
+
+        const t = this._theme;
+        const row0 = hbox({style_class: 'di-cal-row', x_expand: true});
+        for (const [i, d] of WEEKDAYS.entries()) {
+            add(row0, label(d, {
+                cls: 'di-cal-dow', center: true, expand: true,
+                style: `color: ${i >= 5 ? withAlphaHex(t.danger, 0.75) : t.faint};`,
+            }));
+        }
+        this._grid.add_child(row0);
+
+        // Понедельник — первый день недели
+        const lead = (first.get_day_of_week() + 6) % 7;
+        let day = first.add_days(-lead);
+        for (let r = 0; r < 6; r++) {
+            const row = hbox({style_class: 'di-cal-row', x_expand: true});
+            for (let c = 0; c < 7; c++) {
+                const inMonth = day.get_month() === first.get_month();
+                const isToday = day.format('%Y-%m-%d') === todayKey;
+                const cell = new St.Bin({style_class: 'di-cal-day-bin', x_expand: true});
+                const l = label(`${day.get_day_of_month()}`, {cls: 'di-cal-day', xAlign: Clutter.ActorAlign.CENTER});
+                if (isToday) {
+                    l.add_style_class_name('di-cal-today');
+                    l.style = `background-color: ${t.accent}; color: ${t.accentText};`;
+                } else if (!inMonth) {
+                    l.style = `color: ${t.faint};`;
+                } else if (c >= 5) {
+                    l.style = `color: ${t.dim};`;
+                }
+                cell.set_child(l);
+                row.add_child(cell);
+                day = day.add_days(1);
+            }
+            this._grid.add_child(row);
+        }
+    }
+}
+
+function withAlphaHex(color, a) {
+    const c = parseColor(color);
+    return c ? `rgba(${c.r},${c.g},${c.b},${a})` : color;
+}
+
+/**
+ * Заголовок карточки с иконкой.
+ *
+ * @param {string} iconName
+ * @param {string} text
+ * @param {string} [color]
+ * @returns {St.BoxLayout}
+ */
+export function iconHeading(iconName, text, color = null) {
+    const row = hbox({style_class: 'di-icon-heading', x_expand: true});
+    add(row, icon(iconName, 14, color ? `color: ${color};` : ''), label(text, {cls: 'di-heading', expand: true}));
+    return row;
 }

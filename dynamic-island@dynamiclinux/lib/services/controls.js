@@ -180,6 +180,45 @@ export class ControlsService extends Emitter {
         this._notif?.set_boolean('show-banners', !on);
     }
 
+    // ---------------------------------------------------------------- «кофе»: не засыпать
+
+    get caffeine() {
+        return !!this._inhibitCookie;
+    }
+
+    /** Запрещает гасить экран и засыпать (как расширение Caffeine), пока включено. */
+    set caffeine(on) {
+        if (on === this.caffeine || this._inhibitPending)
+            return;
+        const bus = Gio.DBus.session;
+        const call = (method, params, cb) => bus.call(
+            'org.gnome.SessionManager', '/org/gnome/SessionManager', 'org.gnome.SessionManager',
+            method, params, null, Gio.DBusCallFlags.NONE, -1, null, cb);
+        if (on) {
+            this._inhibitPending = true;
+            // 4 — сон, 8 — простой (гашение экрана)
+            call('Inhibit', new GLib.Variant('(susu)', ['dynamic-island', 0, 'Остров: «Не засыпать»', 4 | 8]), (c, res) => {
+                this._inhibitPending = false;
+                try {
+                    const [cookie] = c.call_finish(res).deepUnpack();
+                    if (this._destroyed) {
+                        call('Uninhibit', new GLib.Variant('(u)', [cookie]), null);
+                        return;
+                    }
+                    this._inhibitCookie = cookie;
+                } catch (e) {
+                    console.error(`[dynamic-island] caffeine: ${e.message}`);
+                }
+                this.emit('changed');
+            });
+        } else {
+            const cookie = this._inhibitCookie;
+            this._inhibitCookie = 0;
+            call('Uninhibit', new GLib.Variant('(u)', [cookie]), null);
+            this.emit('changed');
+        }
+    }
+
     // ---------------------------------------------------------------- раскладка
 
     get inputSource() {
@@ -240,6 +279,8 @@ export class ControlsService extends Emitter {
     }
 
     destroy() {
+        if (this._inhibitCookie)
+            this.caffeine = false;
         this._destroyed = true;
         for (const s of [this._iface, this._notif, this._color])
             s?.disconnectObject(this);

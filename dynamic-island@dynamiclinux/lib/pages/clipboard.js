@@ -13,7 +13,7 @@ const FILTERS = [
     ['text', 'Текст'],
     ['image', 'Картинки'],
     ['files', 'Файлы'],
-    ['pinned', '📌'],
+    ['pinned', 'Закреплённые'],
 ];
 
 export class ClipboardPage extends BasePage {
@@ -95,7 +95,7 @@ export class ClipboardPage extends BasePage {
         const items = this.services.clipboard.items.filter(i => this._matches(i));
         if (!items.length) {
             const empty = W.vbox({x_expand: true, y_expand: true, y_align: Clutter.ActorAlign.CENTER, style_class: 'di-empty'});
-            const e = W.label('📋', {cls: 'di-empty-emoji', center: true});
+            const e = W.icon('fa:regular/clipboard', 34, `color: ${t.faint};`);
             e.x_align = Clutter.ActorAlign.CENTER;
             const l = W.label(this.services.clipboard.items.length ? 'Ничего не найдено' : 'Скопируйте что-нибудь — оно появится здесь',
                 {cls: 'di-dim', center: true, style: `color: ${t.dim};`});

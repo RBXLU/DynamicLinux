@@ -40,7 +40,7 @@ case "${1:-}" in
         ;;
     --pack)
         command -v gnome-extensions >/dev/null || { warn "Нужна утилита gnome-extensions"; exit 1; }
-        gnome-extensions pack "$SRC" --force --extra-source=lib --out-dir="$(dirname "$SRC")"
+        gnome-extensions pack "$SRC" --force --extra-source=lib --extra-source=icons --extra-source=assets --out-dir="$(dirname "$SRC")"
         ok "Готово: $(dirname "$SRC")/$UUID.shell-extension.zip"
         exit 0
         ;;

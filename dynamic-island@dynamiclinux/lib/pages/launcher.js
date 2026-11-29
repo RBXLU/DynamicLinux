@@ -146,17 +146,17 @@ export class LauncherPage extends BasePage {
         if (query.startsWith('=') || looksLikeMath(query)) {
             try {
                 const v = formatResult(evaluate(mathSrc));
-                this._row({emoji: '🧮', title: `= ${v}`, subtitle: 'Enter — скопировать результат', run: () => this.copy(v)});
+                this._row({icon: 'accessories-calculator-symbolic', title: `= ${v}`, subtitle: 'Enter — скопировать результат', run: () => this.copy(v)});
             } catch (e) {
                 if (query.startsWith('='))
-                    this._row({emoji: '🧮', title: e.message, subtitle: mathSrc, run: () => {}});
+                    this._row({icon: 'accessories-calculator-symbolic', title: e.message, subtitle: mathSrc, run: () => {}});
             }
         }
 
         // ИИ
         if (query.startsWith('?')) {
             const prompt = query.slice(1).trim();
-            this._row({emoji: '✨', title: `Спросить ИИ: ${prompt || '…'}`, subtitle: 'Ответ появится на вкладке «ИИ»', run: () => {
+            this._row({icon: 'fa:wand-magic-sparkles', title: `Спросить ИИ: ${prompt || '…'}`, subtitle: 'Ответ появится на вкладке «ИИ»', run: () => {
                 if (prompt) {
                     s.ai.send(prompt);
                     this._entry.set_text('');
@@ -213,7 +213,7 @@ export class LauncherPage extends BasePage {
             this._section('Ещё');
             this._row({icon: 'system-run-symbolic', title: `Выполнить «${query}»`, subtitle: 'Запустить как команду в фоне', run: () => this._runCommand(query)});
             this._row({icon: 'utilities-terminal-symbolic', title: 'Выполнить в терминале', subtitle: query, run: () => this._runCommand(`!${query}`)});
-            this._row({emoji: '✨', title: 'Спросить ИИ', subtitle: query, run: () => {
+            this._row({icon: 'fa:wand-magic-sparkles', title: 'Спросить ИИ', subtitle: query, run: () => {
                 s.ai.send(query);
                 this._entry.set_text('');
                 this.ctx.expandedTab('ai');

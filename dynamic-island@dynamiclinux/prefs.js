@@ -12,22 +12,12 @@ import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/ex
 import {PRESETS} from './lib/pure/presets.js';
 import {PETS} from './lib/pure/pets.js';
 import {TAB_INFO} from './lib/pure/tabs.js';
+import {SLOTS, SLOT_NAMES, WIDGETS, moveWidget, parseLayout, serializeLayout, shiftWidget, slotOf} from './lib/pure/layout.js';
+import {faFileName} from './lib/pure/iconMap.js';
 
-const WIDGETS = [
-    ['media', 'Музыка (обложка и эквалайзер)'],
-    ['pet', 'Питомец'],
-    ['clock', 'Часы'],
-    ['date', 'Дата'],
-    ['weather', 'Погода'],
-    ['cpu', 'Загрузка процессора'],
-    ['ram', 'Память'],
-    ['temp', 'Температура'],
-    ['fps', 'FPS'],
-    ['net', 'Скорость сети'],
-    ['battery', 'Батарея'],
-    ['keyboard', 'Раскладка клавиатуры'],
-];
-const SLOTS = [['hidden', 'Скрыт'], ['left', 'Слева'], ['center', 'По центру'], ['right', 'Справа']];
+const STYLES = [['island', 'Остров (парит под краем экрана)'], ['notch', 'Чёлка как у MacBook Air (касается края экрана)']];
+const ICON_PACKS = [['fontawesome', 'Font Awesome'], ['system', 'Системная тема значков']];
+const SCROLL_ACTIONS = [['volume', 'Громкость'], ['workspaces', 'Рабочие столы'], ['brightness', 'Яркость'], ['none', 'Ничего']];
 
 const ANIMATIONS = [
     ['spring', 'Пружина (как в iPhone)'],
@@ -205,6 +195,7 @@ export default class DynamicIslandPrefs extends ExtensionPreferences {
         hover.add(switchRow(s, 'hover-expand', 'Раскрывать при наведении', 'Иначе — по клику'));
         hover.add(spinRow(s, 'hover-delay', 'Задержка раскрытия, мс', 0, 3000, 10));
         hover.add(spinRow(s, 'collapse-delay', 'Задержка сворачивания, мс', 0, 5000, 50));
+        hover.add(comboRow(s, 'scroll-action', 'Прокрутка над островом', SCROLL_ACTIONS));
         hover.add(switchRow(s, 'remember-tab', 'Запоминать последнюю вкладку'));
         hover.add(comboRow(s, 'default-tab', 'Вкладка по умолчанию', Object.entries(TAB_INFO).map(([id, i]) => [id, i.title])));
         p.add(hover);
@@ -240,7 +231,8 @@ export default class DynamicIslandPrefs extends ExtensionPreferences {
             ['Клик по острову', 'раскрыть и закрепить (появится клавиатурный ввод)'],
             ['Средняя кнопка мыши', 'пауза / воспроизведение музыки'],
             ['Правая кнопка мыши', 'быстрые настройки острова'],
-            ['Колесо мыши над островом', 'громкость'],
+            ['Колесо мыши над островом', 'громкость, рабочие столы или яркость (см. выше)'],
+            ['Курсор к верхнему краю экрана', 'остров раскрывается, даже если он чуть ниже края'],
             ['Alt+1…9, Ctrl+Tab', 'переключение вкладок, Esc — свернуть'],
         ])
             tips.add(new Adw.ActionRow({title, subtitle: sub}));
@@ -252,6 +244,21 @@ export default class DynamicIslandPrefs extends ExtensionPreferences {
 
     _appearance(s) {
         const p = page('Вид', 'preferences-desktop-appearance-symbolic');
+
+        const look = group('Форма', '«Чёлка» прилегает к верхнему краю экрана, как вырез в MacBook Air: по бокам от неё — любые виджеты (вкладка «Модули»).');
+        look.add(comboRow(s, 'island-style', 'Вид острова', STYLES));
+        const notchRadius = spinRow(s, 'notch-radius', 'Скругление нижних углов чёлки', 0, 40);
+        const shoulder = spinRow(s, 'notch-shoulder', 'Вогнутые «плечики» у края экрана', 0, 24, 1, '0 — без них');
+        const syncNotch = () => {
+            const on = s.get_string('island-style') === 'notch';
+            notchRadius.sensitive = shoulder.sensitive = on;
+        };
+        s.connect('changed::island-style', syncNotch);
+        syncNotch();
+        look.add(notchRadius);
+        look.add(shoulder);
+        look.add(comboRow(s, 'icon-pack', 'Иконки', ICON_PACKS, 'Font Awesome Free (CC BY 4.0) входит в расширение'));
+        p.add(look);
 
         const theme = group('Тема');
         const presets = Object.entries(PRESETS).map(([id, pr]) => [id, pr.name]);
@@ -322,35 +329,92 @@ export default class DynamicIslandPrefs extends ExtensionPreferences {
         return p;
     }
 
+    // ================================================================ Раскладка виджетов
+
+    _widgetIcon(id) {
+        const file = Gio.File.new_for_path(`${this.path}/icons/${faFileName(WIDGETS[id][1])}.svg`);
+        return new Gtk.Image({gicon: new Gio.FileIcon({file}), pixel_size: 16});
+    }
+
+    _layoutEditor(p, s) {
+        const groups = {};
+        const rows = {left: [], center: [], right: []};
+        for (const slot of SLOTS) {
+            groups[slot] = group(`Остров / чёлка: ${SLOT_NAMES[slot].toLowerCase()}`,
+                slot === 'left' ? 'Что и в каком порядке показывать в свёрнутом острове. Индикаторы записи, таймера и загрузок появляются справа сами.' : '');
+            p.add(groups[slot]);
+        }
+        const save = layout => {
+            const json = serializeLayout(layout);
+            // Перестраиваем строки после выхода из обработчика сигнала
+            GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+                s.set_string('compact-layout', json);
+                return GLib.SOURCE_REMOVE;
+            });
+        };
+        const render = () => {
+            const layout = parseLayout(s.get_string('compact-layout'));
+            for (const slot of SLOTS) {
+                for (const r of rows[slot])
+                    groups[slot].remove(r);
+                rows[slot] = [];
+                const ids = layout[slot];
+                ids.forEach((id, i) => {
+                    const row = new Adw.ActionRow({title: WIDGETS[id][0]});
+                    row.add_prefix(this._widgetIcon(id));
+                    const btn = (icon, tip, fn, sensitive = true) => {
+                        const b = new Gtk.Button({icon_name: icon, tooltip_text: tip, valign: Gtk.Align.CENTER, css_classes: ['flat'], sensitive});
+                        b.connect('clicked', fn);
+                        row.add_suffix(b);
+                    };
+                    btn('go-up-symbolic', 'Выше', () => save(shiftWidget(layout, id, -1)), i > 0);
+                    btn('go-down-symbolic', 'Ниже', () => save(shiftWidget(layout, id, 1)), i < ids.length - 1);
+                    for (const other of SLOTS.filter(x => x !== slot)) {
+                        btn(other === 'left' ? 'go-first-symbolic' : other === 'right' ? 'go-last-symbolic' : 'format-justify-center-symbolic',
+                            `Перенести: ${SLOT_NAMES[other].toLowerCase()}`, () => save(moveWidget(layout, id, other)));
+                    }
+                    btn('list-remove-symbolic', 'Убрать', () => save(moveWidget(layout, id, null)));
+                    groups[slot].add(row);
+                    rows[slot].push(row);
+                });
+                // Добавить виджет
+                const free = Object.keys(WIDGETS).filter(id => !ids.includes(id));
+                const model = new Gtk.StringList();
+                model.append('—');
+                for (const id of free) {
+                    const where = slotOf(layout, id);
+                    model.append(where ? `${WIDGETS[id][0]} (сейчас: ${SLOT_NAMES[where].toLowerCase()})` : WIDGETS[id][0]);
+                }
+                const add = new Adw.ComboRow({title: 'Добавить виджет', model});
+                add.add_prefix(new Gtk.Image({icon_name: 'list-add-symbolic'}));
+                add.connect('notify::selected', () => {
+                    const id = free[add.selected - 1];
+                    if (id)
+                        save(moveWidget(layout, id, slot));
+                });
+                groups[slot].add(add);
+                rows[slot].push(add);
+            }
+        };
+        s.connect('changed::compact-layout', render);
+        render();
+    }
+
     // ================================================================ Модули
 
     _modules(s) {
         const p = page('Модули', 'view-grid-symbolic');
 
-        const compact = group('Свёрнутый остров', 'Что показывать слева, по центру и справа');
-        let layout = {};
-        try {
-            layout = JSON.parse(s.get_string('compact-layout'));
-        } catch {}
-        for (const [id, title] of WIDGETS) {
-            const model = new Gtk.StringList();
-            for (const [, label] of SLOTS)
-                model.append(label);
-            const row = new Adw.ComboRow({title, model});
-            row.selected = Math.max(0, SLOTS.findIndex(([slot]) => slot === (layout[id] ?? 'hidden')));
-            row.connect('notify::selected', () => {
-                let cur = {};
-                try {
-                    cur = JSON.parse(s.get_string('compact-layout'));
-                } catch {}
-                cur[id] = SLOTS[row.selected][0];
-                s.set_string('compact-layout', JSON.stringify(cur));
-            });
-            compact.add(row);
-        }
+        this._layoutEditor(p, s);
+
+        const compact = group('Виджеты', 'Форматы времени, обновление и «Свой скрипт»');
         compact.add(entryRow(s, 'clock-format', 'Формат часов (%H:%M, %I:%M %p, %H:%M:%S)'));
         compact.add(entryRow(s, 'date-format', 'Формат даты (%a, %e %b)'));
         compact.add(spinRow(s, 'update-interval', 'Обновление системных данных, мс', 500, 10000, 100));
+        compact.add(entryRow(s, 'custom-widget-command', '«Свой скрипт»: команда (выводится первая строка)'));
+        compact.add(spinRow(s, 'custom-widget-interval', '«Свой скрипт»: обновлять каждые, с', 1, 3600));
+        compact.add(entryRow(s, 'custom-widget-click', '«Свой скрипт»: команда по клику'));
+        compact.add(entryRow(s, 'custom-widget-icon', '«Свой скрипт»: иконка Font Awesome (например, bolt)'));
         p.add(compact);
 
         const tabs = group('Вкладки раскрытого острова');

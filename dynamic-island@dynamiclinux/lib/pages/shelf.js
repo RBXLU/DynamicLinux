@@ -75,7 +75,7 @@ export class ShelfPage extends BasePage {
         this._list.destroy_all_children();
         if (!shelf.items.length) {
             const empty = W.vbox({x_expand: true, y_expand: true, style_class: 'di-empty', y_align: Clutter.ActorAlign.CENTER});
-            const e = W.label('🗂️', {cls: 'di-empty-emoji'});
+            const e = W.icon('fa:box-archive', 34, `color: ${t.faint};`);
             e.x_align = Clutter.ActorAlign.CENTER;
             const l = W.label('Скопируйте файлы (Ctrl+C) в файловом менеджере —\nони окажутся на полке. Отсюда их можно\nвставить куда угодно, даже после удаления оригинала.',
                 {cls: 'di-small', wrap: true, style: `color: ${t.dim}; text-align: center;`});

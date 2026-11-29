@@ -1,0 +1,9 @@
+Иконки в этой папке — Font Awesome Free 7.3.1 (https://fontawesome.com),
+Copyright 2026 Fonticons, Inc.
+
+Лицензия: Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+https://fontawesome.com/license/free
+
+Изменения: иконки приведены к квадратному холсту 16×16 с полями и
+переименованы в *-symbolic.svg (скрипт tools/build-icons.mjs).

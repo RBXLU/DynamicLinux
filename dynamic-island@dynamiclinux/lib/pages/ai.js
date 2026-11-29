@@ -7,11 +7,11 @@ import * as W from '../ui/widgets.js';
 import {markdownToPango} from '../pure/textTools.js';
 
 const QUICK = [
-    ['📋 Объясни буфер', 'Объясни простыми словами:'],
-    ['🌍 Переведи', 'Переведи на английский (если текст на английском — на русский):'],
-    ['✂️ Сократи', 'Сократи текст, сохранив смысл:'],
-    ['🛠 Исправь ошибки', 'Исправь орфографию и пунктуацию:'],
-    ['🐧 Команда Linux', 'Напиши команду bash для задачи (только команда и короткое пояснение):'],
+    ['fa:regular/clipboard', 'Объясни буфер', 'Объясни простыми словами:'],
+    ['fa:globe', 'Переведи', 'Переведи на английский (если текст на английском — на русский):'],
+    ['fa:scissors', 'Сократи', 'Сократи текст, сохранив смысл:'],
+    ['fa:spell-check', 'Исправь ошибки', 'Исправь орфографию и пунктуацию:'],
+    ['fa:terminal', 'Команда Linux', 'Напиши команду bash для задачи (только команда и короткое пояснение):'],
 ];
 
 export class AIPage extends BasePage {
@@ -24,14 +24,14 @@ export class AIPage extends BasePage {
         this._model = W.label('', {cls: 'di-small', expand: true, style: `color: ${t.dim};`});
         const clear = W.button({icon: 'edit-clear-all-symbolic', label: 'Новый чат', cls: 'di-chip-btn', onClick: () => this.services.ai.clear()});
         const settings = W.iconButton('emblem-system-symbolic', () => ctx.extension.openPreferences('ai'), {cls: 'di-flat'});
-        W.add(top, W.label('✦', {style: `color: ${t.accent}; font-size: 16px; padding-right: 6px;`}), this._model, clear, settings);
+        W.add(top, W.icon('fa:wand-magic-sparkles', 14, `color: ${t.accent}; padding-right: 6px;`), this._model, clear, settings);
 
         this._list = W.vbox({style_class: 'di-chat', x_expand: true});
         this._scroll = W.scroll(this._list);
 
         const quick = W.hbox({style_class: 'di-chips'});
-        for (const [label, instruction] of QUICK) {
-            quick.add_child(W.button({label, cls: 'di-chip-btn', onClick: async () => {
+        for (const [icon, label, instruction] of QUICK) {
+            quick.add_child(W.button({icon, iconSize: 12, label, cls: 'di-chip-btn', onClick: async () => {
                 const text = (await this.services.clipboard.currentText()) ?? '';
                 if (!text.trim()) {
                     this._entry.set_text(`${instruction} `);
@@ -97,11 +97,11 @@ export class AIPage extends BasePage {
         const ai = this.services.ai;
         this._list.destroy_all_children();
         this._bubbles.clear();
-        this._sendBtn._icon.icon_name = ai.busy ? 'media-playback-stop-symbolic' : 'mail-send-symbolic';
+        W.setIcon(this._sendBtn._icon, ai.busy ? 'media-playback-stop-symbolic' : 'mail-send-symbolic');
 
         if (!ai.messages.length) {
             const hello = W.vbox({style_class: 'di-empty', x_expand: true, y_align: Clutter.ActorAlign.CENTER});
-            const e = W.label('✨', {cls: 'di-empty-emoji'});
+            const e = W.icon('fa:wand-magic-sparkles', 34, `color: ${this.theme.accent};`);
             e.x_align = Clutter.ActorAlign.CENTER;
             const l = W.label(ai.configured
                 ? 'Задайте вопрос, попросите перевести текст из буфера\nили написать команду для терминала.'
